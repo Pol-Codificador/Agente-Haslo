@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<!-- Aplicación web local hecha para Vortex AI Desktop. -->
+<!-- Aplicación web local hecha para Haslo. -->
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vortex AI Desktop</title>
-  <link rel="icon" type="image/png" href="/assets/vortex-ai-logo.png">
+  <title>Haslo</title>
+  <link rel="icon" type="image/png" href="/assets/haslo-symbol.png">
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -1942,20 +1942,12 @@
               </div>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 ${c.phone ? `<span class="panel-meta">+${escapeHtml(c.phone)}</span>` : ""}
-                <button type="button" class="btn btn-mini" onclick="prefillVipWhatsApp('${escapeHtml(c.name || c.phone)}')">Redactar</button>
                 <button type="button" class="btn btn-ghost-danger" onclick="deleteVipContactFromUI('${escapeHtml(c.jid)}')">Eliminar</button>
               </div>
             </div>
           </div>
         `;
       }).join("");
-    }
-
-    function prefillVipWhatsApp(contactName) {
-      const input = document.getElementById("chatInput");
-      if (!input) return;
-      input.value = `Envíale un WhatsApp a ${contactName} diciendo: `;
-      input.focus();
     }
 
     async function saveVipContactFromUI(event) {

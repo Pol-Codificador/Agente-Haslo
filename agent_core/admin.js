@@ -1,4 +1,4 @@
-/* Interfaz de administración hecha para Vortex AI Desktop. */
+/* Interfaz de administración hecha para Haslo. */
 let activeChatId = null;
 let chatCatalog = [];
 let chatSending = false;
@@ -97,7 +97,7 @@ const sidebar = document.createElement("aside");
 sidebar.className = "admin-sidebar";
 sidebar.id = "mainSidebar";
 sidebar.innerHTML =
-  '<div class="admin-logo"><img class="brand-logo" src="/assets/vortex-ai-logo.png" alt="Vortex AI"><div class="sidebar-brand-text">Vortex AI<small>Desktop</small></div></div><nav class="admin-nav" aria-label="Menú principal"></nav><div class="admin-footer">Espacio local · Windows<br>Tu asistente, en un solo lugar</div>';
+  '<div class="admin-logo"><img class="brand-logo" src="/assets/haslo-symbol.png" alt="Haslo"><div class="sidebar-brand-text">Haslo<small>Desktop</small></div></div><nav class="admin-nav" aria-label="Menú principal"></nav><div class="admin-footer">Espacio local · Windows<br>Tu asistente, en un solo lugar</div>';
 document.body.prepend(sidebar);
 pages.forEach(([id, title, description, sections], index) => {
   const view = document.createElement("div");
@@ -220,7 +220,7 @@ panel(
 );
 panel(
   "telegram",
-  `<div class="integration-heading"><div><h3>Telegram Bot</h3><p class="section-description">Conecta Vortex mediante la API oficial de Telegram. No usa códigos QR ni tu cuenta personal.</p></div><span class="connection-state" id="telegramState">Consultando estado</span></div><div class="google-connection-card"><div><strong id="telegramBotName">Sin bot configurado</strong><small id="telegramDetail">Crea un bot con @BotFather y pega aquí su token.</small></div><div class="google-connection-actions"><button class="btn" type="button" id="restartTelegram">Reiniciar</button><button class="btn btn-danger" type="button" id="disconnectTelegram">Desconectar</button></div></div><form id="telegramForm"><div class="admin-form">${field("Token del bot", "telegramToken", "password", "En Telegram abre @BotFather, usa /newbot y copia el token. Se guarda localmente y nunca se muestra de nuevo.")}${field("Chat ID autorizado", "telegramChatId", "text", "Opcional: envía /start al bot y Vortex detectará tu chat para autorizarlo.")}</div><div class="form-actions"><button class="btn btn-primary">Conectar bot</button><button class="btn" type="button" id="authorizeTelegramChat">Autorizar chat detectado</button><span id="telegramFeedback" class="admin-feedback" role="status"></span></div></form><div class="usage-note"><strong>Cómo conectarlo:</strong> 1. Crea el bot con @BotFather. 2. Guarda aquí el token. 3. Abre el bot en Telegram y envía /start. 4. Regresa y pulsa “Autorizar chat detectado”.<br><br>Comandos: /chats · /chat 1 · /nuevo Nombre · /salir</div>`,
+  `<div class="integration-heading"><div><h3>Telegram Bot</h3><p class="section-description">Conecta Haslo mediante la API oficial de Telegram. No usa códigos QR ni tu cuenta personal.</p></div><span class="connection-state" id="telegramState">Consultando estado</span></div><div class="google-connection-card"><div><strong id="telegramBotName">Sin bot configurado</strong><small id="telegramDetail">Crea un bot con @BotFather y pega aquí su token.</small></div><div class="google-connection-actions"><button class="btn" type="button" id="restartTelegram">Reiniciar</button><button class="btn btn-danger" type="button" id="disconnectTelegram">Desconectar</button></div></div><form id="telegramForm"><div class="admin-form">${field("Token del bot", "telegramToken", "password", "En Telegram abre @BotFather, usa /newbot y copia el token. Se guarda localmente y nunca se muestra de nuevo.")}${field("Chat ID autorizado", "telegramChatId", "text", "Opcional: envía /start al bot y Haslo detectará tu chat para autorizarlo.")}</div><div class="form-actions"><button class="btn btn-primary">Conectar bot</button><button class="btn" type="button" id="authorizeTelegramChat">Autorizar chat detectado</button><span id="telegramFeedback" class="admin-feedback" role="status"></span></div></form><div class="usage-note"><strong>Cómo conectarlo:</strong> 1. Crea el bot con @BotFather. 2. Guarda aquí el token. 3. Abre el bot en Telegram y envía /start. 4. Regresa y pulsa “Autorizar chat detectado”.<br><br>Comandos: /chats · /chat 1 · /nuevo Nombre · /salir</div>`,
 );
 panel(
   "integrations",
@@ -234,7 +234,7 @@ panel(
 document.getElementById("googleHelp").onclick = () =>
   showUiDialog({
     title: "Cómo conectar Google",
-    message: "1. Entra en console.cloud.google.com y selecciona o crea un proyecto.\n2. En APIs y servicios → Biblioteca, habilita Google Drive API, Google Calendar API y Google Classroom API.\n3. En Google Auth Platform → Branding, configura el nombre Vortex AI Desktop.\n4. En Audiencia, usa Externo y agrega tu correo como usuario de prueba si la aplicación sigue en pruebas.\n5. En Acceso a datos, agrega los permisos de Drive, Calendar y Classroom que utilizarás.\n6. En Clientes, crea un cliente OAuth de tipo Aplicación de escritorio.\n7. Descarga su archivo JSON y selecciónalo aquí.\n8. Escribe tu correo, deja Calendario como primary y pulsa Autorizar cuenta Google.\n9. Acepta los permisos en Google y regresa a Vortex. La activación de las APIs puede tardar unos minutos.",
+    message: "1. Entra en console.cloud.google.com y selecciona o crea un proyecto.\n2. En APIs y servicios → Biblioteca, habilita Google Drive API, Google Calendar API y Google Classroom API.\n3. En Google Auth Platform → Branding, configura el nombre Haslo.\n4. En Audiencia, usa Externo y agrega tu correo como usuario de prueba si la aplicación sigue en pruebas.\n5. En Acceso a datos, agrega los permisos de Drive, Calendar y Classroom que utilizarás.\n6. En Clientes, crea un cliente OAuth de tipo Aplicación de escritorio.\n7. Descarga su archivo JSON y selecciónalo aquí.\n8. Escribe tu correo, deja Calendario como primary y pulsa Autorizar cuenta Google.\n9. Acepta los permisos en Google y regresa a Haslo. La activación de las APIs puede tardar unos minutos.",
     confirmLabel: "Entendido",
     cancel: false,
   });
@@ -339,7 +339,7 @@ document.getElementById("googleFile").onchange = async function () {
 document.getElementById("disconnectGoogle").onclick = async function () {
   const approved = await showUiDialog({
     title: "Desconectar Google",
-    message: "Vortex dejará de acceder a Google. El archivo OAuth se conservará para que puedas volver a autorizar después.",
+    message: "Haslo dejará de acceder a Google. El archivo OAuth se conservará para que puedas volver a autorizar después.",
     confirmLabel: "Desconectar",
     danger: true,
   });
@@ -363,7 +363,7 @@ document.getElementById("removeGoogle").onclick = async function () {
 document.getElementById("removeDutic").onclick = async function () {
   const approved = await showUiDialog({
     title: "Eliminar conexión DUTIC",
-    message: "Se borrará de este equipo la URL privada del calendario iCal. Vortex dejará de consultar tus eventos de DUTIC.",
+    message: "Se borrará de este equipo la URL privada del calendario iCal. Haslo dejará de consultar tus eventos de DUTIC.",
     confirmLabel: "Eliminar conexión",
     danger: true,
   });
@@ -1016,7 +1016,7 @@ document.getElementById("authorizeTelegramChat").onclick = async function () {
   this.disabled = true;
   try {
     await adminRequest("/api/telegram/authorize-pending", "POST", {});
-    document.getElementById("telegramFeedback").textContent = "Chat autorizado. Ya puedes conversar con Vortex desde Telegram.";
+    document.getElementById("telegramFeedback").textContent = "Chat autorizado. Ya puedes conversar con Haslo desde Telegram.";
   } catch (error) {
     document.getElementById("telegramFeedback").textContent = error.message;
   } finally {

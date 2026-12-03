@@ -1,4 +1,4 @@
-/* Gestión visual de proveedores hecha para Vortex AI Desktop. */
+/* Gestión visual de proveedores hecha para Haslo. */
 (() => {
   const root = document.getElementById("keysRoot");
   let rows = [];
@@ -232,7 +232,7 @@
   function confirmDelete(row) {
     const dialog = document.getElementById("keyDeleteDialog");
     document.getElementById("deleteKeyMessage").textContent =
-      '¿Eliminar "' + row.label + '" de Vortex?';
+      '¿Eliminar "' + row.label + '" de Haslo?';
     document.getElementById("confirmKeyDelete").onclick = async () => {
       try {
         await adminRequest("/api/keys/" + row.id, "DELETE");

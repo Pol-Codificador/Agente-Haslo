@@ -1,4 +1,4 @@
-"""Chats persistentes y contexto, hechos para Vortex AI Desktop."""
+"""Chats persistentes y contexto, hechos para Haslo."""
 
 import json
 import re
@@ -103,7 +103,7 @@ def ensure_workspace_project(title: str, folder_path: str = "", sender: str = ""
         chat_id = initial["id"] if initial else uuid.uuid4().hex
         if not initial:
             conn.execute("INSERT INTO chats(id,title,context,turns,updated,project_id) VALUES (?,?,?,4,?,?)", (chat_id, "Inicio · " + title, "", datetime.now(timezone.utc).isoformat(), project_id))
-        reply = f"Proyecto *{title}* listo en Vortex.\nChat: *Inicio · {title}*\nCarpeta: {folder}\nPuedes continuar aquí con las tareas del proyecto."
+        reply = f"Proyecto *{title}* listo en Haslo.\nChat: *Inicio · {title}*\nCarpeta: {folder}\nPuedes continuar aquí con las tareas del proyecto."
         if request:
             conn.execute("INSERT INTO chat_messages(chat_id,role,content,meta) VALUES (?, 'user', ?, '{}')", (chat_id, request))
             conn.execute("INSERT INTO chat_messages(chat_id,role,content,meta) VALUES (?, 'agent', ?, '{}')", (chat_id, reply))

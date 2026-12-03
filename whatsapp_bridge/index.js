@@ -1,4 +1,4 @@
-/* Puente de mensajería hecho para Vortex AI Desktop. */
+/* Puente de mensajería hecho para Haslo. */
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -11,6 +11,7 @@ import qrcode from 'qrcode-terminal';
 import makeWASocket, {
   DisconnectReason,
   downloadMediaMessage,
+  fetchLatestBaileysVersion,
   makeCacheableSignalKeyStore,
   useMultiFileAuthState,
 } from '@whiskeysockets/baileys';
@@ -21,10 +22,12 @@ const isMainEntry =
   Boolean(process.argv[1]) &&
   path.resolve(process.argv[1]) === path.resolve(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
-const TEMP_DIR = path.join(ROOT_DIR, 'temp');
-const AUTH_DIR = path.join(__dirname, 'auth_info_baileys');
-const PROCESSED_FILE = path.join(__dirname, 'processed_messages.json');
-const CONTACTS_FILE = path.join(__dirname, 'contacts_cache.json');
+const DATA_DIR = path.resolve(process.env.HASLO_DATA_DIR || ROOT_DIR);
+const BRIDGE_DATA_DIR = path.join(DATA_DIR, 'whatsapp_bridge');
+const TEMP_DIR = path.join(DATA_DIR, 'temp');
+const AUTH_DIR = path.join(BRIDGE_DATA_DIR, 'auth_info_baileys');
+const PROCESSED_FILE = path.join(BRIDGE_DATA_DIR, 'processed_messages.json');
+const CONTACTS_FILE = path.join(BRIDGE_DATA_DIR, 'contacts_cache.json');
 const MAX_PROCESSED_IDS = 500;
 const STARTUP_GRACE_MS = 8000;
 const BACKEND_TIMEOUT_MS = 660000;
@@ -32,8 +35,9 @@ const BACKEND_TIMEOUT_MS = 660000;
 let connectionOpenedAt = 0;
 let syncReadyTimer = null;
 
-dotenv.config({ path: path.join(ROOT_DIR, '.env') });
+dotenv.config({ path: path.join(DATA_DIR, '.env') });
 fs.mkdirSync(TEMP_DIR, { recursive: true });
+fs.mkdirSync(BRIDGE_DATA_DIR, { recursive: true });
 
 const AGENT_HOST = (process.env.AGENT_HOST || '127.0.0.1').trim();
 const AGENT_PORT = (process.env.AGENT_PORT || '8000').trim();
@@ -836,9 +840,15 @@ async function _dispatchAuthorizedMessage(sock, msg, msgId) {
 async function startWhatsAppBridge() {
   if (manualLogout) return;
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-  // Usa la versión incluida en Baileys: generar el QR no depende de GitHub.
+  let version;
+  try {
+    ({ version } = await fetchLatestBaileysVersion());
+  } catch (error) {
+    console.warn('[WhatsApp] No se pudo consultar la versión actual; usando la incluida en Baileys.');
+  }
   reportBridgeState('connecting', 'Conectando con WhatsApp para obtener el QR…');
   const sock = socketFactory({
+    ...(version ? { version } : {}),
     connectTimeoutMs: 20000,
     auth: {
       creds: state.creds,
@@ -853,7 +863,6 @@ async function startWhatsAppBridge() {
     logger,
     printQRInTerminal: false,
     syncFullHistory: false,
-    browser: ['Vortex-AI-Desktop', 'Windows', '1.0.0'],
     markOnlineOnConnect: false,
   });
 
@@ -903,7 +912,13 @@ async function startWhatsAppBridge() {
       }
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       console.log(`[WhatsApp] Conexión cerrada (código ${statusCode ?? 'desconocido'}).`);
-      reportBridgeState('disconnected', statusCode === 408 ? 'WhatsApp no respondió. Comprueba la conexión o prueba otra red y vuelve a generar el QR.' : `Conexión cerrada (código ${statusCode ?? 'desconocido'}).`);
+      const connectionDetail =
+        statusCode === 408
+          ? 'WhatsApp no respondió. Comprueba la conexión o prueba otra red y vuelve a generar el QR.'
+          : statusCode === 405
+            ? 'WhatsApp rechazó temporalmente la vinculación. Reinicia el puente para solicitar un QR nuevo.'
+            : `Conexión cerrada (código ${statusCode ?? 'desconocido'}).`;
+      reportBridgeState('disconnected', connectionDetail);
 
       if (statusCode === 440) {
         console.log(
@@ -914,7 +929,8 @@ async function startWhatsAppBridge() {
       }
 
       if (manualLogout) return;
-      const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+      const shouldReconnect =
+        statusCode !== DisconnectReason.loggedOut && statusCode !== 405;
       console.log(`[GUI_EVENT] WA_CLOSED|${statusCode ?? 'desconocido'}|${shouldReconnect}`);
       if (shouldReconnect) {
         setTimeout(() => {
@@ -1057,9 +1073,7 @@ async function startWhatsAppBridge() {
   });
 }
 
-function resolveNotifyTargetJid(requestedPhone = '') {
-  const digits = String(requestedPhone || ALLOWED_PHONE || '').replace(/\D/g, '');
-  if (digits) return `${digits}@s.whatsapp.net`;
+function resolveNotifyTargetJid() {
   const selfUser = extractJidUser(activeSock?.user?.id || '');
   return selfUser ? `${selfUser}@s.whatsapp.net` : '';
 }
@@ -1203,7 +1217,7 @@ async function deliverPayloadToJid(targetJid, messageText, imagePaths = [], file
   return effectiveJid;
 }
 
-function startNotifyServer() {
+function startNotifyServer(port = WHATSAPP_NOTIFY_PORT) {
   const server = http.createServer(async (req, res) => {
     const parsedUrl = new URL(req.url || '/', 'http://127.0.0.1');
     const reqPath = parsedUrl.pathname || '/';
@@ -1328,12 +1342,16 @@ function startNotifyServer() {
     if (req.method === 'POST' && reqPath === '/notify') {
       try {
         const body = await readJsonBody(req);
+        if (body.phone || body.contact || body.jid || body.target) {
+          sendJson(res, 403, { ok: false, error: 'No se permite enviar mensajes a terceros.' });
+          return;
+        }
         if (!activeSock?.user?.id) {
           sendJson(res, 503, { ok: false, error: 'WhatsApp aún no está conectado.' });
           return;
         }
 
-        const targetJid = resolveNotifyTargetJid(body.phone);
+        const targetJid = resolveNotifyTargetJid();
         if (!targetJid) {
           sendJson(res, 400, { ok: false, error: 'No se pudo determinar el JID destino.' });
           return;
@@ -1357,66 +1375,6 @@ function startNotifyServer() {
       return;
     }
 
-    if (req.method === 'POST' && reqPath === '/send-contact') {
-      try {
-        const body = await readJsonBody(req);
-        if (!activeSock?.user?.id) {
-          sendJson(res, 503, { ok: false, error: 'WhatsApp aún no está conectado.' });
-          return;
-        }
-
-        const contactQuery = String(body.contact || '').trim();
-        const messageText = String(body.message || '').trim();
-        if (!contactQuery || !messageText) {
-          sendJson(res, 400, {
-            ok: false,
-            error: 'Debes indicar "contact" y "message" para enviar WhatsApp a un contacto.',
-          });
-          return;
-        }
-
-        const resolved = resolveContactTarget(contactQuery);
-        if (!resolved.ok || !resolved.jid) {
-          sendJson(res, 404, {
-            ok: false,
-            error: `No se encontró ningún contacto coincidente con '${contactQuery}'.`,
-            known_contacts: contactsIndex.size,
-            suggestions: Array.isArray(resolved.suggestions) ? resolved.suggestions : [],
-          });
-          return;
-        }
-
-        const images = [
-          ...(Array.isArray(body.images) ? body.images : []),
-          ...(body.image_path ? [body.image_path] : []),
-        ];
-        const files = [
-          ...(Array.isArray(body.files) ? body.files : []),
-          ...(body.file_path ? [body.file_path] : []),
-        ];
-
-        const deliveredJid = await deliverPayloadToJid(
-          resolved.jid,
-          messageText,
-          images,
-          files,
-          resolved.phone || ''
-        );
-        console.log(
-          `[WhatsApp Contact] Mensaje enviado a ${resolved.matchedName} (${deliveredJid})`
-        );
-        sendJson(res, 200, {
-          ok: true,
-          jid: deliveredJid,
-          matched_name: resolved.matchedName,
-          match_type: resolved.matchType,
-        });
-      } catch (err) {
-        sendJson(res, 500, { ok: false, error: err?.message || String(err) });
-      }
-      return;
-    }
-
     sendJson(res, 404, { ok: false, error: 'Ruta no encontrada' });
   });
 
@@ -1424,13 +1382,14 @@ function startNotifyServer() {
     console.error(`[WhatsApp Notify] Error en puerto ${WHATSAPP_NOTIFY_PORT}:`, err?.message || err);
   });
 
-  server.listen(WHATSAPP_NOTIFY_PORT, '127.0.0.1', () => {
+  server.listen(port, '127.0.0.1', () => {
     console.log(`[WhatsApp Notify] Servidor local activo en http://127.0.0.1:${WHATSAPP_NOTIFY_PORT}/notify`);
   });
+  return server;
 }
 
 if (isMainEntry) {
-  console.log('Iniciando puente de WhatsApp (Vortex AI Desktop)...');
+  console.log('Iniciando puente de WhatsApp (Haslo)...');
   startNotifyServer();
   startWhatsAppBridge().catch((err) => {
     console.error('Error fatal en el puente de WhatsApp:', err);
@@ -1439,6 +1398,7 @@ if (isMainEntry) {
 }
 
 export {
+  startNotifyServer,
   contactsIndex,
   formatAiReply,
   normalizePeruvianPhone,

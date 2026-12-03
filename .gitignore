@@ -1,4 +1,8 @@
 # Entornos virtuales y caché de Python
+build/
+dist/
+/haslo-ui.png
+/haslo-dark.png
 .venv/
 venv/
 __pycache__/

@@ -1,4 +1,4 @@
-"""Lanzador silencioso de Vortex AI Desktop (FastAPI + Telegram + App Mode)."""
+"""Lanzador silencioso de Haslo (FastAPI + Telegram + App Mode)."""
 
 from __future__ import annotations
 
@@ -243,7 +243,7 @@ def launch(open_browser: bool = True) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Lanzador Vortex AI Desktop")
+    parser = argparse.ArgumentParser(description="Lanzador Haslo")
     parser.add_argument("--no-browser", action="store_true", help="No abrir ventana de Brave")
     args = parser.parse_args()
     sys.exit(launch(open_browser=not args.no_browser))

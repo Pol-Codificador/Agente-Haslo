@@ -1,4 +1,4 @@
-"""Generación local de archivos hecha para Vortex AI Desktop."""
+"""Generación local de archivos hecha para Haslo."""
 import re
 from pathlib import Path
 

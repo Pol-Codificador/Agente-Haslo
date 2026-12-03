@@ -1,4 +1,4 @@
-"""Adaptador de modelos GLM hecho para Vortex AI Desktop."""
+"""Adaptador de modelos GLM hecho para Haslo."""
 
 import base64
 import json

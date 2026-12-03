@@ -1,7 +1,7 @@
 {
   "name": "vortex-ai-desktop-whatsapp-bridge",
   "version": "1.0.0",
-  "description": "Puente ligero de WhatsApp con Baileys para el Vortex AI Desktop",
+  "description": "Puente ligero de WhatsApp con Baileys para el Haslo",
   "main": "index.js",
   "type": "module",
   "scripts": {

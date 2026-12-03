@@ -1,4 +1,4 @@
-"""Configuración local de conexiones. Módulo hecho para Vortex AI Desktop."""
+"""Configuración local de conexiones. Módulo hecho para Haslo."""
 
 import json
 import os
@@ -16,6 +16,8 @@ from agent_core.config import CREDENTIALS_PATH, ENV_PATH, GOOGLE_SCOPES, TOKEN_P
 def require_local(request: Request) -> None:
     if request.client.host not in ("127.0.0.1", "::1", "testclient"):
         raise HTTPException(403, "La configuración requiere acceso local")
+    if request.url.hostname not in ("127.0.0.1", "::1", "localhost", "testserver"):
+        raise HTTPException(403, "Host local no permitido")
     origin = request.headers.get("origin")
     if origin and origin != str(request.base_url).rstrip("/"):
         raise HTTPException(403, "Origen no permitido")

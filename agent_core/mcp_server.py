@@ -1,4 +1,4 @@
-"""Servidor MCP (Model Context Protocol) que expone las herramientas de Vortex AI Desktop."""
+"""Servidor MCP (Model Context Protocol) que expone las herramientas de Haslo."""
 
 from __future__ import annotations
 
@@ -36,7 +36,6 @@ from agent_core.tools import (
     save_to_second_brain,
     search_second_brain,
     send_file_to_whatsapp,
-    send_whatsapp_to_contact,
     set_pc_or_task_alert,
     summarize_youtube_video,
     take_screenshot,
@@ -45,7 +44,7 @@ from agent_core.tools import (
     webcam_security_snapshot,
 )
 
-mcp = MCPServer("Vortex-AI-Desktop")
+mcp = MCPServer("Haslo")
 
 for tool_fn in (
     get_dutic_events,
@@ -72,7 +71,6 @@ for tool_fn in (
     organize_or_inspect_folder,
     pc_clipboard_and_voice,
     build_with_heavy_web_ai,
-    send_whatsapp_to_contact,
     open_and_automate_brave_service,
     activate_workspace_mode,
     webcam_security_snapshot,

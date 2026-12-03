@@ -1,4 +1,4 @@
-"""Servidor local y panel hechos para Vortex AI Desktop."""
+"""Servidor local y panel hechos para Haslo."""
 
 from __future__ import annotations
 
@@ -34,9 +34,10 @@ from agent_core.memory_vault import get_model_usage
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from agent_core.agent import VortexAgent
+from agent_core.agent import HasloAgent
 from agent_core.config import (
     BASE_DIR,
+    RESOURCE_DIR,
     DEAD_MODELS,
     DISCARDED_MODELS,
     GEMINI_MODEL,
@@ -67,19 +68,21 @@ from agent_core import telegram_bridge
 psutil.cpu_percent(interval=None)
 
 WHATSAPP_DIR = BASE_DIR / "whatsapp_bridge"
+WHATSAPP_RESOURCE_DIR = RESOURCE_DIR / "whatsapp_bridge"
 CONTACTS_CACHE_PATH = WHATSAPP_DIR / "contacts_cache.json"
 _CONTACTS_LOCK = threading.Lock()
-DASHBOARD_HTML_PATH = BASE_DIR / "agent_core" / "dashboard.html"
+DASHBOARD_HTML_PATH = RESOURCE_DIR / "agent_core" / "dashboard.html"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
 
 app = FastAPI(
-    title="Vortex AI Desktop",
+    dependencies=[Depends(require_local)],
+    title="Haslo",
     version="2.0.0",
-    description="Backend local FastAPI potenciado por Google Gemini, WhatsApp y Panel de Vortex AI Desktop.",
+    description="Backend local FastAPI potenciado por Google Gemini, WhatsApp y Panel de Haslo.",
 )
 
-agent = VortexAgent()
+agent = HasloAgent()
 from agent_core.admin import router as admin_router
 app.include_router(admin_router)
 from agent_core.chats import router as chats_router, begin_turn, end_turn
@@ -91,27 +94,27 @@ apply_catalog()
 
 @app.get("/admin.css")
 def admin_styles():
-    return FileResponse(BASE_DIR / "agent_core" / "admin.css", media_type="text/css", headers={"Cache-Control": "no-store"})
+    return FileResponse(RESOURCE_DIR / "agent_core" / "admin.css", media_type="text/css", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/admin.js")
 def admin_scripts():
-    return FileResponse(BASE_DIR / "agent_core" / "admin.js", media_type="application/javascript", headers={"Cache-Control": "no-store"})
+    return FileResponse(RESOURCE_DIR / "agent_core" / "admin.js", media_type="application/javascript", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/keys.js")
 def key_scripts():
-    return FileResponse(BASE_DIR / "agent_core" / "keys.js", media_type="application/javascript", headers={"Cache-Control": "no-store"})
+    return FileResponse(RESOURCE_DIR / "agent_core" / "keys.js", media_type="application/javascript", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/assets/vortex-ai-logo.png")
 def app_logo():
-    return FileResponse(BASE_DIR / "assets" / "vortex-ai-logo.png", media_type="image/png")
+    return FileResponse(RESOURCE_DIR / "assets" / "vortex-ai-logo.png", media_type="image/png")
 
 
 @app.get("/whatsapp.js")
 def whatsapp_scripts():
-    return FileResponse(BASE_DIR / "agent_core" / "whatsapp.js", media_type="application/javascript", headers={"Cache-Control": "no-store"})
+    return FileResponse(RESOURCE_DIR / "agent_core" / "whatsapp.js", media_type="application/javascript", headers={"Cache-Control": "no-store"})
 
 
 def cleanup_old_temp_media(max_age_sec: int = 86400, temp_dir: Path | None = None) -> int:
@@ -414,7 +417,7 @@ def root_redirect() -> RedirectResponse:
 
 @app.get("/dashboard", response_class=HTMLResponse)
 def serve_dashboard() -> HTMLResponse:
-    """Sirve el Panel de Vortex AI Desktop para modo app en Brave."""
+    """Sirve el Panel de Haslo para modo app en Brave."""
     if not DASHBOARD_HTML_PATH.exists():
         raise HTTPException(status_code=404, detail="dashboard.html no encontrado.")
     html = DASHBOARD_HTML_PATH.read_text(encoding="utf-8")
@@ -517,6 +520,13 @@ def telegram_disconnect() -> dict[str, Any]:
     result = telegram_bridge.disconnect()
     agent.log_event("telegram", "Telegram desconectado", "Token local eliminado", status="warn")
     return result
+
+
+@app.get("/api/tools/catalog")
+def native_tool_catalog():
+    from agent_core.tool_catalog import catalog
+    from agent_core.tools import ALL_TOOLS
+    return catalog(ALL_TOOLS)
 
 
 @app.get("/api/status")
@@ -829,17 +839,18 @@ def _restart_whatsapp_bridge() -> dict[str, Any]:
     """Reinicia limpiamente el proceso Node.js de whatsapp_bridge."""
     killed = _kill_whatsapp_bridge()
     time.sleep(0.4)
-    if not WHATSAPP_DIR.exists():
+    if not WHATSAPP_RESOURCE_DIR.exists():
         raise HTTPException(status_code=500, detail="Carpeta whatsapp_bridge no encontrada.")
 
     TEMP_DIR.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
+    env["HASLO_DATA_DIR"] = str(BASE_DIR)
     env["PYTHONUNBUFFERED"] = "1"
     wa_log = open(TEMP_DIR / "whatsapp.log", "a", encoding="utf-8", errors="replace")
     try:
         proc = subprocess.Popen(
-            ["node", "index.js"],
-            cwd=str(WHATSAPP_DIR),
+            [get_env("HASLO_NODE_EXE", "node") or "node", str(WHATSAPP_RESOURCE_DIR / "index.js")],
+            cwd=str(WHATSAPP_RESOURCE_DIR),
             env=env,
             stdout=wa_log,
             stderr=subprocess.STDOUT,
@@ -872,7 +883,7 @@ def whatsapp_session():
         credentials = {}
     identity = credentials.get("me") or {}
     phone = state.get("account_phone") or str(identity.get("id", "")).split("@")[0].split(":")[0]
-    return {"phone": phone, "name": state.get("account_name") or identity.get("name", ""), "device": "Vortex AI Desktop · este equipo", "status": state["status"] if _find_whatsapp_bridge_procs() else "stopped", "detail": state.get("detail", ""), "has_session": bool(credentials.get("registered") or identity.get("id")), "updated_at": state.get("updated_at", "")}
+    return {"phone": phone, "name": state.get("account_name") or identity.get("name", ""), "device": "Haslo · este equipo", "status": state["status"] if _find_whatsapp_bridge_procs() else "stopped", "detail": state.get("detail", ""), "has_session": bool(credentials.get("registered") or identity.get("id")), "updated_at": state.get("updated_at", "")}
 
 
 class WhatsAppDisconnectRequest(BaseModel):

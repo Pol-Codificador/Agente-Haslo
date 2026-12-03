@@ -37,7 +37,7 @@ class ModelFallbackTests(unittest.TestCase):
 
     def test_web_generation_is_blocked_at_execution_without_explicit_request(self):
         import json
-        result = agent.VortexAgent._call_tool_with_timeout(None, "build_with_heavy_web_ai", {}, "test", user_message="crea animacion.html")
+        result = agent.HasloAgent._call_tool_with_timeout(None, "build_with_heavy_web_ai", {}, "test", user_message="crea animacion.html")
         self.assertIn("error", json.loads(result))
 
     def test_provider_preference_keeps_cross_provider_backups(self):

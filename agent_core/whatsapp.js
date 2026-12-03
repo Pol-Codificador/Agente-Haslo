@@ -1,4 +1,4 @@
-/* Administración de WhatsApp hecha para Vortex AI Desktop. */
+/* Administración de WhatsApp hecha para Haslo. */
 (() => {
   const view = page("whatsapp");
   const access = document.getElementById("whatsappForm").closest("section");
@@ -16,8 +16,8 @@
   session.appendChild(qr);
   view.insertBefore(session, tabs.nextSibling);
   access.classList.add("wa-section");
-  contacts.classList.add("wa-section");
-  const sections = { session, access, contacts };
+  contacts.hidden = true;
+  const sections = { session, access };
   const controls = {};
   function selectSection(id) {
     Object.entries(sections).forEach(
@@ -30,7 +30,6 @@
   for (const [id, label] of [
     ["session", "Sesión"],
     ["access", "Acceso"],
-    ["contacts", "Contactos"],
   ]) {
     const button = document.createElement("button");
     button.type = "button";

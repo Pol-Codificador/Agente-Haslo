@@ -1,4 +1,4 @@
-"""Puente oficial de Telegram Bot API para Vortex AI Desktop."""
+"""Puente oficial de Telegram Bot API para Haslo."""
 
 from __future__ import annotations
 
@@ -130,15 +130,15 @@ def _handle_message(token: str, message: dict[str, Any]) -> None:
     display = " ".join(filter(None, [sender.get("first_name"), sender.get("last_name")])).strip() or sender.get("username") or chat_id
     authorized = get_env("TELEGRAM_CHAT_ID", "").strip()
     if not authorized or chat_id != authorized:
-        _update(pending_chat_id=chat_id, pending_chat_name=display, status="pending_authorization", detail=f"Chat detectado: {display}. Autorízalo desde Vortex.")
-        _send_text(token, chat_id, "Vortex recibió tu mensaje. Autoriza este chat desde Telegram en la aplicación de escritorio.")
+        _update(pending_chat_id=chat_id, pending_chat_name=display, status="pending_authorization", detail=f"Chat detectado: {display}. Autorízalo desde Haslo.")
+        _send_text(token, chat_id, "Haslo recibió tu mensaje. Autoriza este chat desde Telegram en la aplicación de escritorio.")
         return
     text = (message.get("text") or message.get("caption") or "").strip()
     if not text:
         _send_text(token, chat_id, "Por ahora envíame texto. El soporte de audio se añadirá después.")
         return
     if text == "/start":
-        _send_text(token, chat_id, "Vortex AI Desktop conectado. Escríbeme una instrucción o usa /chats para ver tus conversaciones.")
+        _send_text(token, chat_id, "Haslo conectado. Escríbeme una instrucción o usa /chats para ver tus conversaciones.")
         return
     try:
         response = requests.post(

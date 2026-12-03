@@ -1,4 +1,4 @@
-"""Gestión segura de claves hecha para Vortex AI Desktop."""
+"""Gestión segura de claves hecha para Haslo."""
 
 import base64
 import json
@@ -25,7 +25,7 @@ GLM_FREE_MODELS = ("glm-4.7-flash", "glm-4.5-flash")
 
 
 def encrypt(value):
-    return base64.b64encode(win32crypt.CryptProtectData(value.encode(), "Vortex API", None, None, None, 0)).decode()
+    return base64.b64encode(win32crypt.CryptProtectData(value.encode(), "Haslo API", None, None, None, 0)).decode()
 
 
 def decrypt(value):

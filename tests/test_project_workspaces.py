@@ -80,7 +80,7 @@ class ProjectWorkspaceTests(unittest.TestCase):
     def test_whatsapp_creation_registers_folder_project_chat_and_selection(self):
         reply, chat_id = chats.whatsapp_chat_command("51900000000", "Crea un nuevo proyecto llamado Prueba Uno")
         chat = chats.read_chat(chat_id)
-        self.assertIn("listo en Vortex", reply)
+        self.assertIn("listo en Haslo", reply)
         self.assertTrue(Path(chat["folder_path"]).is_dir())
         self.assertEqual(len(chat["messages"]), 2)
         self.assertEqual(chats.whatsapp_chat_command("51900000000", "continua")[1], chat_id)
@@ -149,7 +149,7 @@ class ProjectWorkspaceTests(unittest.TestCase):
 
     def test_tool_created_project_receives_the_request_and_whatsapp_selection(self):
         import importlib
-        with patch("agent_core.agent.VortexAgent"), patch("agent_core.provider_keys.apply_catalog"):
+        with patch("agent_core.agent.HasloAgent"), patch("agent_core.provider_keys.apply_catalog"):
             server = importlib.import_module("agent_core.server")
         project = chats.ensure_workspace_project("Herramienta")
         with patch.object(server.agent, "process_text", return_value={"reply": "Listo", "project_chat_id": project["chat_id"]}):
@@ -160,10 +160,13 @@ class ProjectWorkspaceTests(unittest.TestCase):
 
     def test_git_does_not_manage_parent_repository_from_project_folder(self):
         import subprocess
+        import os
         from agent_core import tools
-        subprocess.run(["git", "init", "--quiet", str(self.root)], check=True, capture_output=True)
+        # Isolate the temporary repository from transient Git config injected by the host.
+        git_env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_CONFIG_")}
+        subprocess.run(["git", "init", "--quiet", str(self.root)], check=True, capture_output=True, env=git_env)
         project = chats.ensure_workspace_project("Dentro de otro repositorio")
-        with patch.object(tools, "current_project_directory", return_value=Path(project["folder_path"])):
+        with patch.dict(os.environ, git_env, clear=True), patch.object(tools, "current_project_directory", return_value=Path(project["folder_path"])):
             result = tools.git_project_manager(action="status")
         self.assertIn("repositorio Git propio", result)
 

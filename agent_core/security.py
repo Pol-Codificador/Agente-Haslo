@@ -243,11 +243,7 @@ def build_confirmation_summary(
     header = "⚠️ *CONFIRMACIÓN REQUERIDA*"
     reason_line = f"\n- *Motivo:* {reason}" if reason else ""
 
-    if action_name == "send_whatsapp_to_contact":
-        contact = str(args_dict.get("contact_name_or_number") or "")
-        msg = str(args_dict.get("message_text") or "")
-        detail = f"- *Acción:* Enviar WhatsApp a tercero\n- *Contacto:* {contact}\n- *Mensaje literal:* {msg}"
-    elif action_name == "run_terminal_command":
+    if action_name == "run_terminal_command":
         cmd = str(args_dict.get("command") or "")
         detail = f"- *Acción:* Ejecutar comando en terminal\n- *Comando literal:* `{cmd}`"
     elif action_name == "git_project_manager":

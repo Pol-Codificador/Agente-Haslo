@@ -1,1 +1,1 @@
-"""Núcleo del Vortex AI Desktop."""
+"""Núcleo del Haslo."""

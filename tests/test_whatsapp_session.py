@@ -12,7 +12,7 @@ from unittest.mock import patch
 class WhatsAppSessionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        with patch("agent_core.agent.VortexAgent"), patch("agent_core.provider_keys.apply_catalog"):
+        with patch("agent_core.agent.HasloAgent"), patch("agent_core.provider_keys.apply_catalog"):
             cls.server = importlib.import_module("agent_core.server")
 
     def setUp(self):

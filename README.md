@@ -1,8 +1,10 @@
 <div align="center">
 
-<img src="assets/vortex-ai-logo.png" alt="Vortex AI Desktop" width="128">
+<img src="assets/vortex-ai-logo.png" alt="Haslo" width="128">
 
-# Vortex AI Desktop
+# Haslo
+
+> **Rama Qt/MVC:** la interfaz nativa C++20 se encuentra en [desktop](desktop/README.md). Compilar y distribuir con `build_haslo.ps1`. Consultar la [matriz del sílabo](desktop/SILABO.md) y las pruebas reproducibles. Las secciones siguientes también documentan el backend y la interfaz web heredada.
 
 ### Asistente local inteligente para Windows, WhatsApp y productividad académica
 
@@ -12,7 +14,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-WhatsApp-339933?logo=node.js&logoColor=white)](#whatsapp)
 [![Estado](https://img.shields.io/badge/estado-desarrollo%20activo-f59e0b)](#estado-del-proyecto)
 
-**Vortex AI Desktop** reúne chats con contexto, proyectos, modelos de IA, WhatsApp, Google Classroom, Drive, Calendar, DUTIC, memoria, automatizaciones y control local del computador en una sola aplicación.
+**Haslo** reúne chats con contexto, proyectos, modelos de IA, WhatsApp, Google Classroom, Drive, Calendar, DUTIC, memoria, automatizaciones y control local del computador en una sola aplicación.
 
 [Características](#características) · [Arquitectura](#arquitectura) · [Instalación](#instalación) · [Integraciones](#integraciones) · [Seguridad](#seguridad-y-privacidad) · [Pruebas](#pruebas)
 
@@ -23,10 +25,10 @@
 ## Estado del proyecto
 
 > [!IMPORTANT]
-> Esta rama contiene la **aplicación web local actual**. Se ejecuta en Windows mediante un lanzador y abre su interfaz como una aplicación independiente. La migración futura a un `.exe` con **Python + PySide6 + Qt WebEngine** está planificada, pero todavía no forma parte de esta versión.
+> Esta rama incorpora un **cliente nativo C++20 con Qt Widgets y MVC**, junto con el backend existente. El paquete se genera en `dist/Haslo` mediante `build_haslo.ps1`. La interfaz web permanece disponible para compatibilidad.
 
 > [!WARNING]
-> Vortex puede controlar aplicaciones, ejecutar herramientas locales, leer archivos, tomar capturas y enviar mensajes. Debe utilizarse en un equipo propio, con supervisión y con las confirmaciones de seguridad activadas.
+> Haslo puede controlar aplicaciones, ejecutar herramientas locales, leer archivos, tomar capturas y enviar mensajes. Debe utilizarse en un equipo propio, con supervisión y con las confirmaciones de seguridad activadas.
 
 La aplicación trabaja principalmente en `127.0.0.1`: el panel, la API y la comunicación con el puente de WhatsApp no se publican como un servicio web externo.
 
@@ -34,11 +36,11 @@ La aplicación trabaja principalmente en `127.0.0.1`: el panel, la API y la comu
 
 ## ¿Qué problema resuelve?
 
-Vortex evita tener herramientas aisladas para cada tarea. Un mismo chat puede consultar actividades académicas, trabajar dentro de una carpeta de proyecto, crear archivos, controlar el equipo y continuar la conversación desde WhatsApp.
+Haslo evita tener herramientas aisladas para cada tarea. Un mismo chat puede consultar actividades académicas, trabajar dentro de una carpeta de proyecto, crear archivos, controlar el equipo y continuar la conversación desde WhatsApp.
 
 ```mermaid
 flowchart LR
-    U[Usuario] -->|Chat local| UI[Vortex AI Desktop]
+    U[Usuario] -->|Chat local| UI[Haslo]
     U -->|WhatsApp| WA[Puente WhatsApp]
     WA --> API[Backend local]
     UI --> API
@@ -87,7 +89,7 @@ flowchart TD
 - Colas para tareas rápidas y complejas.
 - Rotación entre claves y proveedores ante saturación temporal.
 - Cooldown para cuotas agotadas y errores transitorios.
-- Cambio de proveedor sin perder el contexto administrado por Vortex.
+- Cambio de proveedor sin perder el contexto administrado por Haslo.
 - Registro local del consumo reportado por los proveedores.
 - Errores breves para el usuario, sin respuestas técnicas interminables.
 
@@ -233,7 +235,7 @@ flowchart TB
 ### Estructura principal
 
 ```text
-Vortex-AI-Desktop/
+Haslo/
 ├── agent_core/
 │   ├── agent.py              # Orquestación, workers y herramientas de IA
 │   ├── server.py             # FastAPI, panel y endpoints locales
@@ -278,7 +280,8 @@ Vortex-AI-Desktop/
 | Google | OAuth 2.0 + Classroom, Drive y Calendar API |
 | Automatización | PyAutoGUI, Playwright, Win32 y Windows |
 | Documentos | python-docx, openpyxl, python-pptx, pypdf y fpdf2 |
-| Futuro `.exe` | PySide6 + Qt 6 + Qt WebEngine + PyInstaller |
+| Cliente nativo | C++20 + Qt Widgets + Qt Network + CMake |
+| Distribución | windeployqt y backend empaquetado con PyInstaller |
 
 ---
 
@@ -299,8 +302,8 @@ Vortex-AI-Desktop/
 ### 1. Clonar esta rama
 
 ```powershell
-git clone -b feat/vortex-ai-desktop https://github.com/Pol-Codificador/Agente-UNSA.git Vortex-AI-Desktop
-cd Vortex-AI-Desktop
+git clone -b feat/vortex-ai-desktop https://github.com/Pol-Codificador/Agente-UNSA.git Haslo
+cd Haslo
 ```
 
 ### 2. Preparar Python
@@ -325,7 +328,7 @@ npm install
 cd ..
 ```
 
-### 4. Iniciar Vortex
+### 4. Iniciar Haslo
 
 Haz doble clic en `iniciar_vortex.bat` o ejecuta:
 
@@ -374,9 +377,9 @@ Panel local: `http://127.0.0.1:8000/dashboard`
 3. Configura Google Auth Platform y los usuarios de prueba.
 4. Crea un cliente OAuth de tipo **Aplicación de escritorio**.
 5. Descarga el JSON.
-6. En Vortex abre **Integraciones**, selecciona el archivo y autoriza la cuenta.
+6. En Haslo abre **Integraciones**, selecciona el archivo y autoriza la cuenta.
 
-Vortex permite desconectar el token conservando el JSON o eliminar por completo ambos archivos locales.
+Haslo permite desconectar el token conservando el JSON o eliminar por completo ambos archivos locales.
 
 ### DUTIC
 
@@ -395,7 +398,7 @@ No uses **Exportar** si quieres sincronización: descarga una copia estática.
 ```mermaid
 sequenceDiagram
     participant U as Usuario
-    participant V as Vortex
+    participant V as Haslo
     participant R as Enrutador IA
     participant T as Herramienta local
     participant D as Datos locales
@@ -450,7 +453,7 @@ generated_projects/
 - Protección de archivos sensibles.
 - Separación entre contenido externo e instrucciones.
 - Capturas internas sin envío automático por WhatsApp.
-- Identidad consistente de Vortex sin exponer detalles internos.
+- Identidad consistente de Haslo sin exponer detalles internos.
 
 ---
 
@@ -503,9 +506,9 @@ La suite cubre proyectos y chats, borradores vacíos, proveedores, fallback de m
 {
   "mcpServers": {
     "vortex-ai-desktop": {
-      "command": "C:\\ruta\\Vortex-AI-Desktop\\.venv\\Scripts\\python.exe",
+      "command": "C:\\ruta\\Haslo\\.venv\\Scripts\\python.exe",
       "args": ["-m", "agent_core.mcp_server"],
-      "cwd": "C:\\ruta\\Vortex-AI-Desktop"
+      "cwd": "C:\\ruta\\Haslo"
     }
   }
 }
@@ -513,19 +516,19 @@ La suite cubre proyectos y chats, borradores vacíos, proveedores, fallback de m
 
 ---
 
-## Ruta hacia la aplicación `.exe`
+## Distribución de la aplicación `.exe`
 
 ```mermaid
 flowchart LR
-    A[Aplicación web local actual] --> B[PySide6 + Qt WebEngine]
+    A[Código fuente C++20] --> B[Qt Widgets y MVC]
     B --> C[Backend Python integrado]
     C --> D[Empaquetado con PyInstaller]
-    D --> E[Vortex AI Desktop.exe]
+    D --> E[Haslo.exe]
 ```
 
-Objetivos de la siguiente etapa:
+Características de la distribución:
 
-- ejecutar un único `.exe`;
+- iniciar desde `Haslo.exe` conservando la carpeta de dependencias;
 - configurar claves, WhatsApp e integraciones desde la interfaz;
 - distribuir la aplicación sin entregar el código fuente;
 - separar datos y secretos por usuario de Windows;
@@ -545,6 +548,6 @@ Objetivos de la siguiente etapa:
 
 <div align="center">
 
-**Vortex AI Desktop** · Tu asistente, tus proyectos y tu computador en un solo lugar.
+**Haslo** · Tu asistente, tus proyectos y tu computador en un solo lugar.
 
 </div>

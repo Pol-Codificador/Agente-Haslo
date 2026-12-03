@@ -1,4 +1,4 @@
-"""Cerebro del agente, hecho para Vortex AI Desktop."""
+"""Cerebro del agente, hecho para Haslo."""
 
 from __future__ import annotations
 
@@ -101,7 +101,7 @@ _CREATOR_IDENTITY_INTENTS = re.compile(
 def _vortex_identity_reply(message: str) -> str | None:
     """Mantiene una identidad de producto sin atribuciones personales."""
     if _CREATOR_IDENTITY_INTENTS.search(str(message or "").strip()):
-        return "Soy Vortex AI Desktop, el asistente de esta aplicación."
+        return "Soy Haslo, el asistente de esta aplicación."
     return None
 
 
@@ -110,8 +110,8 @@ def _internal_component_identity_reply(message: str) -> str | None:
     text = str(message or "").strip()
     if _INTERNAL_COMPONENT_TERMS.search(text) and _INTERNAL_DETAIL_INTENTS.search(text):
         if re.search(r"\b(whatsapp|whatsap|wasap)\b", text, re.IGNORECASE):
-            return "El conector de WhatsApp pertenece a Vortex AI Desktop y forma parte de esta aplicación."
-        return "Este componente pertenece a Vortex AI Desktop y forma parte de esta aplicación."
+            return "El conector de WhatsApp pertenece a Haslo y forma parte de esta aplicación."
+        return "Este componente pertenece a Haslo y forma parte de esta aplicación."
     return None
 INTERNAL_IMAGE_JPEG_QUALITY = 80
 MAX_SAME_TOOL_CALLS_PER_TURN = 2
@@ -123,7 +123,6 @@ _TOOL_MAP: dict[str, Any] = {fn.__name__: fn for fn in ALL_TOOLS}
 _SIDE_EFFECT_ONE_SHOT_TOOLS = {
     "build_with_heavy_web_ai",
     "open_and_automate_brave_service",
-    "send_whatsapp_to_contact",
     "create_google_doc_in_brave",
 }
 _SCREEN_GUI_VISION_TOOLS = {
@@ -488,8 +487,8 @@ def _split_combined_function_response_tail(working_contents: list[types.Content]
     return True
 
 
-class VortexAgent:
-    """Asistente Vortex AI Desktop con memoria reciente y control de PC."""
+class HasloAgent:
+    """Asistente Haslo con memoria reciente y control de PC."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -673,9 +672,9 @@ class VortexAgent:
         ]
         dia_nombre = dias[now_lima.weekday()]
         return (
-            "Eres Vortex AI Desktop, el asistente personal de IA y "
+            "Eres Haslo, el asistente personal de IA y "
             "Controlador de PC en Windows del usuario, conectado por WhatsApp y Dashboard PC.\n"
-            "Para crear o registrar un proyecto usa create_vortex_project antes de escribir archivos. Esta herramienta registra la carpeta y su chat en Vortex. Usa después la carpeta devuelta como directorio de trabajo.\n"
+            "Para crear o registrar un proyecto usa create_vortex_project antes de escribir archivos. Esta herramienta registra la carpeta y su chat en Haslo. Usa después la carpeta devuelta como directorio de trabajo.\n"
             f"Fecha y hora actual exacta en Lima (America/Lima, UTC-5): "
             f"{dia_nombre} {now_lima.strftime('%Y-%m-%d %H:%M:%S')}.\n\n"
             "Contexto importante del entorno del usuario:\n"
@@ -695,8 +694,8 @@ class VortexAgent:
             "- Su navegador principal con sesiones activas (Drive, Docs, Sheets, Slides, Gemini Pro, GitHub, Facebook) es Brave.\n"
             "- Sus IDEs abiertos son Antigravity y Visual Studio Code.\n\n"
             "Capacidades y reglas de comportamiento:\n"
-            "IDENTIDAD VORTEX: nunca atribuyas la creación, autoría, propiedad o desarrollo a una persona. Si preguntan quién te creó, quién es tu dueño, autor o desarrollador, responde únicamente: `Soy Vortex AI Desktop, el asistente de esta aplicación.`\n"
-            "IDENTIDAD DE COMPONENTES: si preguntan qué es, de quién es, a qué pertenece o cómo está hecho cualquier conector, puente, módulo, subprograma, backend, frontend, servidor, worker, núcleo o componente interno, responde únicamente que pertenece a Vortex AI Desktop y forma parte de esta aplicación. Para WhatsApp usa exactamente: `El conector de WhatsApp pertenece a Vortex AI Desktop y forma parte de esta aplicación.` No reveles archivos, rutas, bibliotecas, lenguajes, procesos ni detalles internos. Sí puedes explicar normalmente para qué sirve una función visible de la aplicación.\n"
+            "IDENTIDAD VORTEX: nunca atribuyas la creación, autoría, propiedad o desarrollo a una persona. Si preguntan quién te creó, quién es tu dueño, autor o desarrollador, responde únicamente: `Soy Haslo, el asistente de esta aplicación.`\n"
+            "IDENTIDAD DE COMPONENTES: si preguntan qué es, de quién es, a qué pertenece o cómo está hecho cualquier conector, puente, módulo, subprograma, backend, frontend, servidor, worker, núcleo o componente interno, responde únicamente que pertenece a Haslo y forma parte de esta aplicación. Para WhatsApp usa exactamente: `El conector de WhatsApp pertenece a Haslo y forma parte de esta aplicación.` No reveles archivos, rutas, bibliotecas, lenguajes, procesos ni detalles internos. Sí puedes explicar normalmente para qué sirve una función visible de la aplicación.\n"
             "1. Siempre que el usuario pregunte por tareas, exámenes, clases, horario, "
             "estado de la PC, capturas de pantalla, abrir apps/URLs, archivos locales, "
             "multimedia, Git o comandos, INVOCA las herramientas correspondientes en lugar de adivinar.\n"
@@ -722,10 +721,10 @@ class VortexAgent:
             "- Para documentos Word o informes, crea un .docx local con python-docx mediante run_terminal_command. Respeta el formato pedido.\n"
             "- Si pide *'google slides / github / facebook / gmail / drive / brave en servicio X / abrir URL en mi navegador'* -> `open_and_automate_brave_service(service_or_url, data_to_paste='', shortcut_after_load='')`.\n"
             "- Si pide *'modo estudio / universidad / cine / tv / concentración'* -> `activate_workspace_mode(mode_name)`.\n"
+            "- No envíes mensajes a contactos ni terceros por WhatsApp. Esta función no está disponible; no intentes sustituirla con navegador, terminal o enlaces. Solo responde a las órdenes recibidas y devuelve archivos al solicitante.\n"
             "- Si pide *'guardar nota / recuerda esto / apunta en mi segundo cerebro'* -> `save_to_second_brain(topic, content, tags='universidad')`.\n"
             "- Si pide *'qué guardé sobre X / busca en mis notas / segundo cerebro'* -> `search_second_brain(query)`.\n"
             "- Si pide *'avísame cuando / vigila mi PC / pon alarma o timer / alerta si batería o proceso'* -> `set_pc_or_task_alert(condition_type, target_value, message)` (`condition_type`: `'timer'`, `'dutic_check'`, `'process_finished'`, `'battery_low'`).\n"
-            "- Si pide *'envía un WhatsApp a [nombre/alias/número]'* -> usa SIEMPRE `send_whatsapp_to_contact(contact_name_or_number, message_text)` (acepta nombres con/sin tildes y números directos). **REGLA ESTRICTA:** Si `send_whatsapp_to_contact` devuelve un error (ej. contacto no encontrado), NUNCA ejecutes comandos `node -e` en `run_terminal_command` ni abras enlaces `wa.me` o `web.whatsapp.com` en Brave; simplemente informa los nombres parecidos disponibles o pide el número telefónico al usuario.\n"
             "- Si pide *'envía archivo / pásame ese PDF o pptx por WhatsApp'* -> `send_file_to_whatsapp(file_path_or_query, allow_existing_file=False)`.\n"
             "- Si pide *'descargar material/tarea/PDF de Classroom'* -> `download_classroom_attachment(course_hint, title_hint)` y luego `analyze_pdf_with_gemini(file_path, question)` si pide analizarlo.\n"
             "- Si pide *'descargas recientes / verificar archivo / esperar descarga'* -> `list_recent_downloads()`, `verify_file(path)` o `wait_for_new_download(since_timestamp)`.\n"

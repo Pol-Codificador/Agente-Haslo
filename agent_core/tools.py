@@ -1,4 +1,4 @@
-"""Herramientas de escritorio hechas para Vortex AI Desktop."""
+"""Herramientas de escritorio hechas para Haslo."""
 
 from __future__ import annotations
 
@@ -1228,11 +1228,11 @@ def current_project_directory() -> Path:
 
 
 def create_vortex_project(name: str, folder_path: str = "") -> str:
-    """Crea o registra un proyecto de trabajo, su carpeta y su chat dentro de Vortex.
+    """Crea o registra un proyecto de trabajo, su carpeta y su chat dentro de Haslo.
 
     Args:
         name: Nombre del proyecto solicitado por el usuario.
-        folder_path: Carpeta existente o nueva indicada por el usuario. Vacía para usar la carpeta de proyectos de Vortex.
+        folder_path: Carpeta existente o nueva indicada por el usuario. Vacía para usar la carpeta de proyectos de Haslo.
     """
     from agent_core.chats import ensure_workspace_project, set_project_target
     project = ensure_workspace_project(name, folder_path)
@@ -2784,7 +2784,7 @@ def run_claude_code_task(task_description: str, working_dir: str = "") -> str:
 
     Args:
         task_description: Instrucción clara de código, refactorización, análisis o bugfix.
-        working_dir: Carpeta del proyecto donde ejecutar Claude Code (por defecto la raíz de Vortex-AI-Desktop).
+        working_dir: Carpeta del proyecto donde ejecutar Claude Code (por defecto la raíz de Haslo).
 
     Returns:
         Resultado generado por Claude Code CLI o mensaje informativo si no está instalado.
@@ -3968,7 +3968,7 @@ p0.font.bold = True
 p0.font.color.rgb = TEXT
 
 p_sub = tf0.add_paragraph()
-p_sub.text = f"Generado con Fábrica Vortex AI Desktop · IA: {{spec['target_ai'].upper()}} · {{spec['created_at']}}"
+p_sub.text = f"Generado con Fábrica Haslo · IA: {{spec['target_ai'].upper()}} · {{spec['created_at']}}"
 p_sub.font.size = Pt(16)
 p_sub.font.color.rgb = ACCENT
 p_sub.space_before = Pt(18)
@@ -4007,7 +4007,7 @@ for idx, sec in enumerate(sections[:content_limit], start=1):
 
     fbox = slide.shapes.add_textbox(Inches(0.75), Inches(6.95), Inches(11.8), Inches(0.4))
     fp = fbox.text_frame.paragraphs[0]
-    fp.text = f"Vortex AI Desktop | Diapositiva {{idx + 1}} de {{target_total}}"
+    fp.text = f"Haslo | Diapositiva {{idx + 1}} de {{target_total}}"
     fp.font.size = Pt(11)
     fp.font.color.rgb = MUTED
 
@@ -4075,7 +4075,7 @@ for cell in ws2[1]:
     cell.fill = header_fill
     cell.font = header_font
 for sec in spec["sections"]:
-    ws2.append([sec["title"], "Pendiente revisión", "Vortex AI Desktop"])
+    ws2.append([sec["title"], "Pendiente revisión", "Haslo"])
 
 for sheet in (ws, ws2):
     for col in sheet.columns:
@@ -4113,7 +4113,7 @@ pdf.set_x(pdf.l_margin)
 pdf.cell(
     pdf.epw,
     8,
-    safe_latin(f"Vortex AI Desktop | IA: {{spec['target_ai'].upper()}} | {{spec['created_at']}}"),
+    safe_latin(f"Haslo | IA: {{spec['target_ai'].upper()}} | {{spec['created_at']}}"),
     new_x=XPos.LMARGIN,
     new_y=YPos.NEXT,
 )
@@ -4171,7 +4171,7 @@ title_run.font.color.rgb = navy
 
 meta_p = doc.add_paragraph()
 meta_run = meta_p.add_run(
-    f"Vortex AI Desktop  |  Origen IA: {{str(spec.get('target_ai', 'gemini')).upper()}}  |  Fecha: {{spec.get('created_at', '')}}"
+    f"Haslo  |  Origen IA: {{str(spec.get('target_ai', 'gemini')).upper()}}  |  Fecha: {{spec.get('created_at', '')}}"
 )
 meta_run.font.size = Pt(10)
 meta_run.font.color.rgb = slate
@@ -4912,81 +4912,6 @@ def build_with_heavy_web_ai(
     return "\n".join(summary_lines)
 
 
-def send_whatsapp_to_contact(contact_name_or_number: str, message_text: str) -> str:
-    """Envía un mensaje de WhatsApp real a un contacto por nombre o número vía el puente Baileys local (sin abrir navegador).
-
-    Args:
-        contact_name_or_number: Nombre guardado en WhatsApp (ej. 'Papá', 'Juan Perez') o número telefónico.
-        message_text: Texto exacto del mensaje a enviar al contacto bajo orden explícita del usuario.
-
-    Returns:
-        Confirmación con el contacto encontrado y JID destino, o detalle del error si no se halló.
-    """
-    contact = (contact_name_or_number or "").strip()
-    msg = (message_text or "").strip()
-    if not contact:
-        return "Debes indicar el nombre o número del contacto destinatario."
-    if not msg:
-        return "El texto del mensaje a enviar no puede estar vacío."
-
-    if should_require_confirmation():
-        return request_confirmation_for_current_task(
-            action_name="send_whatsapp_to_contact",
-            args_dict={"contact_name_or_number": contact, "message_text": msg},
-            reason="Envío de WhatsApp a un tercero",
-            task_id=get_current_task_id(),
-        )
-
-    has_letters = bool(re.search(r"[A-Za-zÀ-ÿ]", contact))
-    digits_only = re.sub(r"\D", "", contact)
-    if not has_letters and len(digits_only) >= 8:
-        if len(digits_only) == 9 and digits_only.startswith("9"):
-            digits_only = f"51{digits_only}"
-        contact = digits_only
-
-    notify_port = get_env("WHATSAPP_NOTIFY_PORT", "8001") or "8001"
-    endpoint = f"http://127.0.0.1:{notify_port}/send-contact"
-    try:
-        resp = requests.post(
-            endpoint,
-            json={"contact": contact, "message": msg},
-            timeout=20,
-        )
-        data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
-        if resp.ok and data.get("ok"):
-            matched = data.get("matched_name") or contact
-            jid = data.get("jid") or ""
-            return (
-                f"WhatsApp enviado correctamente a *{matched}* ({jid}):\n"
-                f"\"{msg}\""
-            )
-        err_msg = data.get("error") or f"HTTP {resp.status_code}: {resp.text[:240]}"
-        known = data.get("known_contacts")
-        suggestions = data.get("suggestions") or []
-        parts = [f"No se pudo enviar el WhatsApp a '{contact}': {err_msg}"]
-        if known is not None:
-            parts.append(f"(Contactos indexados actualmente: {known})")
-        if suggestions:
-            sug_items = [
-                (
-                    f"{s.get('name', '?')} ({s.get('phone') or s.get('jid', '')})"
-                    if isinstance(s, dict)
-                    else str(s)
-                )
-                for s in suggestions[:5]
-                if s
-            ]
-            if sug_items:
-                parts.append(f"Contactos parecidos: {', '.join(sug_items)}.")
-        parts.append(
-            "REGLA ESTRICTA: NO ejecutes 'node -e' en consola ni abras 'wa.me' o WhatsApp Web en Brave. "
-            "Informa al usuario estas coincidencias o pídele su número telefónico directo."
-        )
-        return " ".join(parts)
-    except Exception as exc:
-        return f"Error al comunicar con el puente de WhatsApp ({endpoint}): {exc}"
-
-
 def _search_youtube_first_video_id(query: str) -> str:
     """Extrae el primer videoId real de 11 caracteres desde YouTube Search para autoplay directo."""
     clean_q = (query or "").strip()
@@ -5373,7 +5298,7 @@ def git_project_manager(
     """Gestiona repositorios Git locales (status, commit, push, pull, log, diff).
 
     Args:
-        repo_path: Ruta al repositorio Git local (si se omite, usa la raíz de Vortex-AI-Desktop).
+        repo_path: Ruta al repositorio Git local (si se omite, usa la raíz de Haslo).
         action: Operación Git: 'status', 'commit', 'push', 'pull', 'log' o 'diff'.
         commit_message: Mensaje del commit (obligatorio cuando `action='commit'`).
 
@@ -5584,7 +5509,6 @@ ALL_TOOLS.extend(
         organize_or_inspect_folder,
         pc_clipboard_and_voice,
         build_with_heavy_web_ai,
-        send_whatsapp_to_contact,
         open_and_automate_brave_service,
         activate_workspace_mode,
         webcam_security_snapshot,
@@ -5595,7 +5519,6 @@ ALL_TOOLS.extend(
 )
 
 for _wh_fn in (
-    send_whatsapp_to_contact,
     run_terminal_command,
     git_project_manager,
     organize_or_inspect_folder,
