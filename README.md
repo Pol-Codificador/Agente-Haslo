@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/vortex-ai-logo.png" alt="Haslo" width="128">
+<img src="assets/haslo-symbol.png" alt="Logo de Haslo: control del computador desde el móvil" width="220">
 
 # Haslo
 
@@ -256,7 +256,7 @@ Haslo/
 ├── whatsapp_bridge/
 │   ├── index.js              # Mensajería y sesión
 │   └── index.test.js         # Pruebas de formato
-├── assets/vortex-ai-logo.png
+├── assets/haslo-symbol.png
 ├── tests/                    # Pruebas de regresión
 ├── gui_launcher.py           # Lanzador silencioso
 ├── iniciar_vortex.bat        # Inicio rápido
