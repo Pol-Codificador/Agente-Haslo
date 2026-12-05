@@ -1,4 +1,4 @@
-"""Vigilante Proactivo en segundo plano con alertas push a WhatsApp."""
+"""Vigilante Proactivo en segundo plano con alertas push a Haslo Móvil."""
 
 from __future__ import annotations
 
@@ -11,43 +11,13 @@ from pathlib import Path
 from typing import Any, Callable
 
 import psutil
-import requests
 
 from agent_core.config import LIMA_TZ, get_env
 
 MAX_ALERTS = 50
 
 
-def _get_notify_url() -> str:
-    port = get_env("WHATSAPP_NOTIFY_PORT", "8001") or "8001"
-    return f"http://127.0.0.1:{port}/notify"
-
-
-def send_proactive_whatsapp(
-    message: str,
-    image_path: str | None = None,
-    file_path: str | None = None,
-    images: list[str] | None = None,
-    files: list[str] | None = None,
-) -> tuple[bool, str]:
-    """Envía un mensaje proactivo (texto, imágenes o documentos) a WhatsApp vía Node.js."""
-    payload: dict[str, Any] = {"message": (message or "").strip() or "Alerta del sistema"}
-    if image_path:
-        payload["image_path"] = image_path
-    if file_path:
-        payload["file_path"] = file_path
-    if images:
-        payload["images"] = [str(p) for p in images if p]
-    if files:
-        payload["files"] = [str(p) for p in files if p]
-
-    try:
-        resp = requests.post(_get_notify_url(), json=payload, timeout=12)
-        if resp.ok:
-            return True, "Notificación enviada por WhatsApp"
-        return False, f"HTTP {resp.status_code}: {resp.text[:200]}"
-    except Exception as exc:
-        return False, f"No se pudo conectar al notificador WhatsApp: {exc}"
+from agent_core.notifications import publish_notification
 
 
 def parse_timer_seconds(target_value: str) -> int:
@@ -118,7 +88,7 @@ def _extract_screenshot_path(result_text: str) -> str | None:
 
 
 class WatchdogManager:
-    """Gestor de alertas proactivas en segundo plano para el Dashboard y WhatsApp."""
+    """Gestor de alertas proactivas en segundo plano para el Dashboard y Haslo Móvil."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -244,7 +214,7 @@ class WatchdogManager:
                 image_path = None
 
         text = f"⏰ *Recordatorio Proactivo:*\n{message or 'Tiempo cumplido.'}"
-        ok, info = send_proactive_whatsapp(text, image_path=image_path)
+        ok, info = publish_notification(text, image_path=image_path)
         self._finalize_alert(
             alert_id,
             ok,
@@ -277,7 +247,7 @@ class WatchdogManager:
             f"✅ *Proceso Finalizado ({target_value}):*\n"
             f"{message or 'El proceso monitoreado en tu PC acaba de terminar.'}"
         )
-        ok, info = send_proactive_whatsapp(text)
+        ok, info = publish_notification(text)
         self._finalize_alert(
             alert_id,
             ok,
@@ -302,7 +272,7 @@ class WatchdogManager:
                     f"🔋 *Alerta de Batería ({bat.percent:.0f}%):*\n"
                     f"{message or f'La batería bajó del {threshold_pct}% y no está conectada.'}"
                 )
-                ok, info = send_proactive_whatsapp(text)
+                ok, info = publish_notification(text)
                 self._finalize_alert(
                     alert_id,
                     ok,
@@ -338,7 +308,7 @@ class WatchdogManager:
         if message:
             header += f"\n_{message}_"
         text = f"{header}\n\n{summary}"
-        ok, info = send_proactive_whatsapp(text)
+        ok, info = publish_notification(text)
         self._finalize_alert(
             alert_id,
             ok,

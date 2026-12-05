@@ -1,4 +1,4 @@
-"""Servidor MCP (Model Context Protocol) que expone las herramientas UNSA y de control de PC."""
+"""Servidor MCP (Model Context Protocol) que expone las herramientas de Haslo."""
 
 from __future__ import annotations
 
@@ -35,8 +35,7 @@ from agent_core.tools import (
     run_terminal_command,
     save_to_second_brain,
     search_second_brain,
-    send_file_to_whatsapp,
-    send_whatsapp_to_contact,
+    attach_file_to_chat,
     set_pc_or_task_alert,
     summarize_youtube_video,
     take_screenshot,
@@ -45,7 +44,7 @@ from agent_core.tools import (
     webcam_security_snapshot,
 )
 
-mcp = MCPServer("Agente-UNSA-PC")
+mcp = MCPServer("Haslo")
 
 for tool_fn in (
     get_dutic_events,
@@ -62,7 +61,7 @@ for tool_fn in (
     create_google_doc_in_brave,
     ask_web_ai_in_brave,
     control_app_window,
-    send_file_to_whatsapp,
+    attach_file_to_chat,
     read_local_pdf_or_file,
     run_claude_code_task,
     save_to_second_brain,
@@ -72,7 +71,6 @@ for tool_fn in (
     organize_or_inspect_folder,
     pc_clipboard_and_voice,
     build_with_heavy_web_ai,
-    send_whatsapp_to_contact,
     open_and_automate_brave_service,
     activate_workspace_mode,
     webcam_security_snapshot,

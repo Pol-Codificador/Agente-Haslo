@@ -21,7 +21,7 @@ from agent_core.memory_vault import DB_PATH, _DB_LOCK, _get_connection, init_db
 # ============================================================================
 
 _SEC_SENDER_VAR: ContextVar[str] = ContextVar("sec_sender", default="default")
-_SEC_SOURCE_VAR: ContextVar[str] = ContextVar("sec_source", default="whatsapp")
+_SEC_SOURCE_VAR: ContextVar[str] = ContextVar("sec_source", default="mobile")
 _SEC_APPROVED_VAR: ContextVar[bool] = ContextVar("sec_approved", default=False)
 _SEC_LOCK = threading.Lock()
 _THREAD_SEC_MAP: dict[int, tuple[str, str, bool]] = {}
@@ -45,9 +45,7 @@ def normalize_sender(sender: str | None) -> str:
     raw = (sender or "").strip()
     if not raw:
         return "owner"
-    # Quitar sufijos de WhatsApp (@s.whatsapp.net, @lid, @c.us, @g.us) y sufijo de dispositivo (:NN)
-    cleaned = re.sub(r"@(?:s\.whatsapp\.net|lid|c\.us|g\.us)$", "", raw, flags=re.IGNORECASE)
-    cleaned = re.sub(r":\d+$", "", cleaned).strip()
+    cleaned = raw
     low = cleaned.lower()
     if not cleaned or low in {"default", "me", "self", "owner"}:
         return "owner"
@@ -55,9 +53,9 @@ def normalize_sender(sender: str | None) -> str:
 
 
 def normalize_source(source: str | None) -> str:
-    """Normaliza el canal de origen ('whatsapp' o 'dashboard')."""
+    """Normaliza el canal de origen ('mobile' o 'dashboard')."""
     low = (source or "").strip().lower()
-    return low or "whatsapp"
+    return low or "mobile"
 
 
 def set_security_context(sender: str, source: str, approved: bool = False) -> None:
@@ -75,7 +73,7 @@ def set_security_context(sender: str, source: str, approved: bool = False) -> No
 def clear_security_context() -> None:
     """Limpia el contexto de seguridad del hilo actual."""
     _SEC_SENDER_VAR.set("default")
-    _SEC_SOURCE_VAR.set("whatsapp")
+    _SEC_SOURCE_VAR.set("mobile")
     _SEC_APPROVED_VAR.set(False)
     with _SEC_LOCK:
         _THREAD_SEC_MAP.pop(threading.get_ident(), None)
@@ -116,6 +114,7 @@ def pop_task_confirmation_prompt(task_id: str) -> str | None:
 # ============================================================================
 
 _SECRET_PATH_PATTERNS = (
+    re.compile(r"\.(?:jks|keystore)(?:$|[\s\"'])", re.IGNORECASE),
     re.compile(r"(?:^|[\\/\"'\s])\.env(?:\.[a-z0-9_]+)?(?=$|[\\/\"'\s,;:])", re.IGNORECASE),
     re.compile(r"(?:^|[\\/\"'\s])token\.json(?=$|[\\/\"'\s,;:])", re.IGNORECASE),
     re.compile(r"(?:^|[\\/\"'\s])credentials\.json(?=$|[\\/\"'\s,;:])", re.IGNORECASE),
@@ -138,7 +137,7 @@ _REDACT_PATTERNS = (
 _TERMINAL_RISK_RULES: list[tuple[str, re.Pattern[str]]] = [
     ("Borrado recursivo (rm -rf)", re.compile(r"\brm\s+-[a-z]*r[a-z]*f|\brm\s+-rf\b", re.IGNORECASE)),
     ("Borrado recursivo (rmdir /s)", re.compile(r"\brmdir\s+/s\b|\brd\s+/s\b", re.IGNORECASE)),
-    ("Formateo / partición de disco", re.compile(r"\b(?:format|diskpart)\b", re.IGNORECASE)),
+    ("Formateo / partición de disco", re.compile(r"\b(?:format(?!-)|diskpart)\b", re.IGNORECASE)),
     ("Modificación de registro (reg delete)", re.compile(r"\breg\s+delete\b", re.IGNORECASE)),
     ("Borrado seguro (cipher /w)", re.compile(r"\bcipher\s+/w\b", re.IGNORECASE)),
     ("Apagado/reinicio del sistema", re.compile(r"\bshutdown\s+/[sr]\b", re.IGNORECASE)),
@@ -243,11 +242,7 @@ def build_confirmation_summary(
     header = "⚠️ *CONFIRMACIÓN REQUERIDA*"
     reason_line = f"\n- *Motivo:* {reason}" if reason else ""
 
-    if action_name == "send_whatsapp_to_contact":
-        contact = str(args_dict.get("contact_name_or_number") or "")
-        msg = str(args_dict.get("message_text") or "")
-        detail = f"- *Acción:* Enviar WhatsApp a tercero\n- *Contacto:* {contact}\n- *Mensaje literal:* {msg}"
-    elif action_name == "run_terminal_command":
+    if action_name == "run_terminal_command":
         cmd = str(args_dict.get("command") or "")
         detail = f"- *Acción:* Ejecutar comando en terminal\n- *Comando literal:* `{cmd}`"
     elif action_name == "git_project_manager":
@@ -263,7 +258,7 @@ def build_confirmation_summary(
             f"- *Carpeta:* `{folder}`\n"
             f"- *Cantidad de archivos:* {count}"
         )
-    elif action_name in ("read_local_pdf_or_file", "send_file_to_whatsapp", "analyze_pdf_with_gemini"):
+    elif action_name in ("read_local_pdf_or_file", "attach_file_to_chat", "analyze_pdf_with_gemini"):
         target = str(
             args_dict.get("file_path_or_query")
             or args_dict.get("file_query")

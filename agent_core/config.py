@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import re
 import threading
 import time
@@ -13,7 +14,11 @@ from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
-BASE_DIR: Path = Path(__file__).resolve().parent.parent
+RESOURCE_DIR: Path = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+_default_data = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Haslo" if getattr(sys, "frozen", False) else RESOURCE_DIR
+BASE_DIR: Path = Path(os.environ.get("HASLO_DATA_DIR", _default_data)).resolve()
+BASE_DIR.mkdir(parents=True, exist_ok=True)
+(BASE_DIR / "agent_core").mkdir(exist_ok=True)
 ENV_PATH: Path = BASE_DIR / ".env"
 
 # Cargar variables desde .env en la raíz del proyecto
@@ -56,6 +61,11 @@ GOOGLE_SCOPES: list[str] = [
 
 def get_env(name: str, default: str = "") -> str:
     """Obtiene una variable de entorno recargando .env si es necesario."""
+    if name in ("GEMINI_API_KEY", "GEMINI_API_KEYS") and (BASE_DIR / ".provider_keys.json").exists():
+        import json
+        from agent_core.provider_keys import credentials
+        keys = [key for _, key, _ in credentials("gemini")]
+        return (keys[0] if keys else "") if name == "GEMINI_API_KEY" else json.dumps(keys)
     load_dotenv(dotenv_path=ENV_PATH, override=True)
     return os.getenv(name, default).strip()
 

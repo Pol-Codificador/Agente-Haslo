@@ -1,4 +1,4 @@
-"""Herramientas obligatorias del Asistente Personal UNSA y Controlador de PC."""
+"""Herramientas de escritorio hechas para Haslo."""
 
 from __future__ import annotations
 
@@ -13,6 +13,9 @@ except Exception:
         pass
 
 import ast
+import uuid
+from contextvars import ContextVar
+from functools import wraps
 import json
 import math
 import os
@@ -991,7 +994,7 @@ def capture_monitor_image(
     Args:
         monitor_number: 0=Auto (monitor de la ventana), 1..3=Monitor físico, -1=Panorámica total.
         target_window_title: Título parcial de la ventana a localizar cuando monitor_number == 0.
-        enqueue: Si True, encola la imagen resultante para enviarse por WhatsApp.
+        enqueue: Si True, encola la imagen resultante para enviarse por Haslo Móvil.
     """
     TEMP_DIR.mkdir(parents=True, exist_ok=True)
     requested_mode = int(monitor_number)
@@ -1106,7 +1109,7 @@ def capture_monitor_image(
 def take_screenshot(
     monitor_number: int = 0,
     target_window_title: str = "",
-    send_to_whatsapp: bool = False,
+    attach_to_reply: bool = False,
 ) -> str:
     """Toma una captura de pantalla inteligente (3 monitores) para visión interna o envío al usuario.
 
@@ -1118,7 +1121,7 @@ def take_screenshot(
             -1 = Captura panorámica unificada de todos los monitores al mismo tiempo.
         target_window_title: Título parcial opcional de una ventana (ej. 'Brave', 'Visual Studio Code', 'Antigravity')
             para detectar y capturar exactamente el monitor donde se encuentra esa app.
-        send_to_whatsapp: Si True, encola la imagen para enviarla al chat del usuario. Usa True
+        attach_to_reply: Si True, encola la imagen para enviarla al chat del usuario. Usa True
             cuando el usuario pida explícitamente una captura o como entrega visual final; déjalo en
             False (por defecto) para inspecciones internas intermedias.
 
@@ -1128,15 +1131,15 @@ def take_screenshot(
     result = capture_monitor_image(
         monitor_number=monitor_number,
         target_window_title=target_window_title,
-        enqueue=bool(send_to_whatsapp),
+        enqueue=bool(attach_to_reply),
     )
     if not result.get("ok"):
         return str(result.get("error", "Error desconocido al capturar pantalla."))
 
     delivery_note = (
-        "y encolada para enviarse por WhatsApp."
-        if send_to_whatsapp
-        else "(solo captura interna de visión; no enviada a WhatsApp)."
+        "y encolada para enviarse por Haslo Móvil."
+        if attach_to_reply
+        else "(solo captura interna de visión; no enviada a Haslo Móvil)."
     )
     return (
         f"Captura guardada ({result['label']} | {result['width']}x{result['height']}) "
@@ -1208,6 +1211,71 @@ def get_system_status() -> str:
     return "\n".join(lines)
 
 
+def current_project_directory() -> Path:
+    sender, _, _ = get_security_context()
+    from agent_core.chats import chat_workspace, current_project_target
+    chat_id = current_project_target(get_current_task_id())
+    if not chat_id and sender.startswith("chat-"):
+        chat_id = sender.removeprefix("chat-")
+    if chat_id:
+        folder = chat_workspace(chat_id)
+        if folder:
+            path = Path(folder)
+            if not path.is_dir():
+                raise FileNotFoundError(f"La carpeta del proyecto ya no existe: {path}")
+            return path
+    return BASE_DIR
+
+
+def create_vortex_project(name: str, folder_path: str = "") -> str:
+    """Crea o registra un proyecto de trabajo, su carpeta y su chat dentro de Haslo.
+
+    Args:
+        name: Nombre del proyecto solicitado por el usuario.
+        folder_path: Carpeta existente o nueva indicada por el usuario. Vacía para usar la carpeta de proyectos de Haslo.
+    """
+    from agent_core.chats import ensure_workspace_project, set_project_target
+    project = ensure_workspace_project(name, folder_path)
+    set_project_target(get_current_task_id(), project["chat_id"])
+    return project["reply"]
+
+
+def write_project_file(relative_path: str, content: str) -> str:
+    """Crea o actualiza un archivo UTF-8 del proyecto sin intérprete de comandos.
+
+    Args:
+        relative_path: Ruta relativa dentro del proyecto, por ejemplo index.html.
+        content: Contenido completo literal del archivo, sin escapes de consola.
+    """
+    try:
+        root = current_project_directory().resolve()
+        relative = Path(relative_path)
+        if relative.is_absolute() or ".." in relative.parts or any(part.startswith(".") for part in relative.parts):
+            return json.dumps({"error": "Usa una ruta relativa dentro del proyecto."})
+        target = (root / relative).resolve()
+        if not target.is_relative_to(root) or target == root:
+            return json.dumps({"error": "La ruta está fuera del proyecto."})
+        if root == BASE_DIR.resolve() and relative.parts[0] in {"agent_core", "gui_launcher.py", "tests", "assets"}:
+            return json.dumps({"error": "Selecciona un proyecto de usuario antes de modificar estos archivos."})
+        target.parent.mkdir(parents=True, exist_ok=True)
+        backup = None
+        if target.exists():
+            backup = target.with_name(target.name + ".backup-" + uuid.uuid4().hex[:12])
+            shutil.copy2(target, backup)
+        data = content.encode("utf-8")
+        temporary = target.with_name(target.name + ".pending-" + uuid.uuid4().hex)
+        try:
+            temporary.write_bytes(data)
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
+        if target.read_bytes() != data:
+            return json.dumps({"error": "El contenido guardado no coincide."})
+        return json.dumps({"saved": True, "path": str(target), "bytes": len(data), "backup": str(backup) if backup else None}, ensure_ascii=False)
+    except (OSError, ValueError) as exc:
+        return json.dumps({"error": str(exc)}, ensure_ascii=False)
+
+
 def run_terminal_command(command: str) -> str:
     """Ejecuta un comando en PowerShell de Windows con timeout de seguridad de 30 segundos.
 
@@ -1240,6 +1308,7 @@ def run_terminal_command(command: str) -> str:
             text=True,
             encoding="utf-8",
             errors="replace",
+            cwd=str(current_project_directory()),
         )
         while proc.poll() is None:
             if is_task_cancelled():
@@ -1506,7 +1575,7 @@ def browse_and_capture(
     url: str,
     search_or_action: str = "",
     wait_seconds: int = 4,
-    send_to_whatsapp: bool = False,
+    attach_to_reply: bool = False,
 ) -> str:
     """Abre una URL o busca en Google con Chromium, interactúa opcionalmente, toma captura y extrae el texto.
 
@@ -1517,7 +1586,7 @@ def browse_and_capture(
             'click:<texto o selector>' para hacer clic,
             o texto libre para rellenar un buscador y presionar Enter.
         wait_seconds: Segundos a esperar tras la acción antes de capturar (1 a 20, por defecto 4).
-        send_to_whatsapp: Si True, encola la captura web para enviarla al usuario; por defecto False (solo visión interna).
+        attach_to_reply: Si True, encola la captura web para enviarla al usuario; por defecto False (solo visión interna).
 
     Returns:
         Título, URL final, ruta de la captura y texto visible extraído.
@@ -1541,7 +1610,7 @@ def browse_and_capture(
         return f"Error al navegar con Playwright hacia '{target_url}': {exc}"
 
     record_internal_screenshot(out_path)
-    if send_to_whatsapp:
+    if attach_to_reply:
         _enqueue_image(out_path)
 
     cleaned_lines = [line.strip() for line in raw_text.splitlines() if line.strip()]
@@ -1549,7 +1618,7 @@ def browse_and_capture(
     if len(collapsed_text) > 3500:
         collapsed_text = collapsed_text[:3500].rstrip() + "\n...[texto truncado]..."
 
-    cap_note = "encolada para WhatsApp" if send_to_whatsapp else "captura interna de visión"
+    cap_note = "encolada para Haslo Móvil" if attach_to_reply else "captura interna de visión"
     parts = [
         f"Navegación completada ({cap_note}: {out_path}):",
         f"- Título: {title or '(sin título)'}",
@@ -1748,7 +1817,7 @@ def gui_click_and_type(
     press_enter: bool = False,
     hotkey: str = "",
     visual_target: str = "",
-    send_to_whatsapp: bool = False,
+    attach_to_reply: bool = False,
 ) -> str:
     """Controla mouse y teclado (por coordenadas o visión AI en pantalla) y toma captura de resultado.
 
@@ -1760,7 +1829,7 @@ def gui_click_and_type(
         hotkey: Atajo de teclado separado por '+' (ej. 'alt+tab', 'ctrl+t', 'win+d').
         visual_target: Descripción visual del botón/campo donde la IA debe ver la pantalla y hacer clic
             (se usa automáticamente cuando no se indican coordenadas x, y).
-        send_to_whatsapp: Si True, encola la captura posterior para WhatsApp; por defecto False
+        attach_to_reply: Si True, encola la captura posterior para Haslo Móvil; por defecto False
             (captura interna para que el agente verifique el resultado sin spamear).
 
     Returns:
@@ -1828,7 +1897,7 @@ def gui_click_and_type(
 
     _check_not_cancelled()
     time.sleep(0.5)
-    screenshot_status = take_screenshot(send_to_whatsapp=send_to_whatsapp)
+    screenshot_status = take_screenshot(attach_to_reply=attach_to_reply)
     return (
         "Acciones GUI ejecutadas:\n"
         + "\n".join(f"- {item}" for item in actions_done)
@@ -1841,6 +1910,38 @@ def gui_click_and_type(
 # ============================================================================
 
 DOCS_BACKUP_DIR = Path.home() / "Desktop" / "Mis_Documentos_Agente"
+
+
+_WEB_AI_BROWSER_CONTEXT = ContextVar("web_ai_browser", default=None)
+
+
+def _automation_browser_name():
+    return {"chrome": "Google Chrome", "edge": "Microsoft Edge"}.get(_WEB_AI_BROWSER_CONTEXT.get(), "Brave")
+
+
+def _selected_web_browser_executable(browser):
+    suffix = {"brave": r"BraveSoftware/Brave-Browser/Application/brave.exe", "chrome": r"Google/Chrome/Application/chrome.exe", "edge": r"Microsoft/Edge/Application/msedge.exe"}[browser]
+    for root in (os.environ.get("PROGRAMFILES", r"C:/Program Files"), os.environ.get("PROGRAMFILES(X86)", r"C:/Program Files (x86)"), os.environ.get("LOCALAPPDATA", "")):
+        candidate = Path(root) / suffix
+        if candidate.is_file():
+            return str(candidate)
+    return shutil.which({"brave": "brave.exe", "chrome": "chrome.exe", "edge": "msedge.exe"}[browser])
+
+
+def _with_web_ai_browser(function):
+    @wraps(function)
+    def run(*args, **kwargs):
+        browser = get_env("WEB_AI_BROWSER", "brave")
+        if browser not in ("brave", "chrome", "edge"):
+            return json.dumps({"error": "Elige un navegador válido en Configuración."})
+        if not _selected_web_browser_executable(browser):
+            return json.dumps({"error": "El navegador seleccionado no está instalado. Elige otro en Configuración."})
+        token = _WEB_AI_BROWSER_CONTEXT.set(browser)
+        try:
+            return function(*args, **kwargs)
+        finally:
+            _WEB_AI_BROWSER_CONTEXT.reset(token)
+    return run
 
 
 def _find_brave_executable() -> str | None:
@@ -1875,6 +1976,12 @@ def _open_url_in_brave(url: str, new_window: bool = False) -> str:
             return "already_opened_recently"
         _RECENT_BRAVE_URLS[clean_url] = now_ts
 
+    if _WEB_AI_BROWSER_CONTEXT.get():
+        executable = _selected_web_browser_executable(_WEB_AI_BROWSER_CONTEXT.get())
+        if not executable:
+            raise ValueError("El navegador seleccionado no está instalado")
+        subprocess.Popen([executable, *(["--new-window"] if new_window else []), clean_url], shell=False)
+        return executable
     brave_path = r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"
     if not os.path.exists(brave_path):
         brave_path = _find_brave_executable() or ""
@@ -2024,8 +2131,8 @@ def _launch_and_focus_brave(
     """Abre físicamente Brave real con la URL indicada y fuerza su enfoque en primer plano."""
     _open_url_in_brave(url, new_window=new_window)
     time.sleep(max(0.5, float(wait_seconds)))
-    hints = list(focus_hints) if focus_hints else ["- Brave", "Brave"]
-    if "Brave" not in hints:
+    hints = [_automation_browser_name()] if _WEB_AI_BROWSER_CONTEXT.get() else (list(focus_hints) if focus_hints else ["- Brave", "Brave"])
+    if not _WEB_AI_BROWSER_CONTEXT.get() and "Brave" not in hints:
         hints.append("Brave")
     focused, _ = _focus_window_by_keywords(hints, maximize=maximize)
     return bool(focused)
@@ -2122,14 +2229,14 @@ def create_google_doc_in_brave(title: str, content: str = "") -> str:
 def ask_web_ai_in_brave(
     prompt_for_web_ai: str,
     wait_seconds: int = 15,
-    send_to_whatsapp: bool = False,
+    attach_to_reply: bool = False,
 ) -> str:
     """Abre Gemini Web en Brave (sesión Pro del usuario), envía un prompt y captura la respuesta.
 
     Args:
         prompt_for_web_ai: Consulta o instrucción a enviar en la web de Gemini.
         wait_seconds: Segundos de espera tras presionar Enter (3 a 60, por defecto 15).
-        send_to_whatsapp: Si True, envía la captura resultante al usuario; por defecto False (solo visión interna).
+        attach_to_reply: Si True, envía la captura resultante al usuario; por defecto False (solo visión interna).
 
     Returns:
         Confirmación del envío en Brave y resultado de la captura de pantalla.
@@ -2156,8 +2263,8 @@ def ask_web_ai_in_brave(
 
     time.sleep(wait_sec)
     screenshot_status = take_screenshot(
-        target_window_title="Brave",
-        send_to_whatsapp=send_to_whatsapp,
+        target_window_title=_automation_browser_name(),
+        attach_to_reply=attach_to_reply,
     )
     focus_note = "Brave / Gemini Web" if focused else "Brave (ventana no confirmada por título)"
     return (
@@ -2171,7 +2278,7 @@ def control_app_window(
     action: str = "focus",
     text_or_shortcut: str = "",
     target_path_or_url: str = "",
-    send_to_whatsapp: bool = False,
+    attach_to_reply: bool = False,
 ) -> str:
     """Controla ventanas de Antigravity, Visual Studio Code o Brave en Windows.
 
@@ -2180,7 +2287,7 @@ def control_app_window(
         action: Acción a realizar: 'focus', 'open' o 'type_or_shortcut'.
         text_or_shortcut: Atajo (ej. 'ctrl+l', 'ctrl+n', 'ctrl+shift+p') o texto para pegar.
         target_path_or_url: Ruta/carpeta para abrir en Antigravity/VS Code, o URL para Brave.
-        send_to_whatsapp: Si True, encola la captura resultante para WhatsApp; por defecto False.
+        attach_to_reply: Si True, encola la captura resultante para Haslo Móvil; por defecto False.
 
     Returns:
         Estado de la operación y resultado de la captura de pantalla.
@@ -2226,7 +2333,7 @@ def control_app_window(
             focused, win_title = _focus_window_by_keywords(keywords, maximize=True)
         screenshot_status = take_screenshot(
             target_window_title=win_title or canonical,
-            send_to_whatsapp=send_to_whatsapp,
+            attach_to_reply=attach_to_reply,
         )
         return (
             f"Orden de apertura enviada a {canonical}"
@@ -2266,7 +2373,7 @@ def control_app_window(
                 moved = _move_window_to_monitor(hwnd, target_mon, press_f11=True)
             screenshot_status = take_screenshot(
                 target_window_title=found_title or canonical,
-                send_to_whatsapp=send_to_whatsapp,
+                attach_to_reply=attach_to_reply,
             )
             return (
                 f"{canonical} puesto en pantalla completa ({'OK' if moved else 'parcial'}).\n"
@@ -2284,7 +2391,7 @@ def control_app_window(
         screenshot_status = take_screenshot(
             monitor_number=mon_num,
             target_window_title=found_title or canonical,
-            send_to_whatsapp=send_to_whatsapp,
+            attach_to_reply=attach_to_reply,
         )
         return (
             f"{canonical} ({found_title or win_title}) movido al monitor {mon_num} ({'OK' if moved else 'error'}).\n"
@@ -2296,7 +2403,7 @@ def control_app_window(
         time.sleep(0.5)
         screenshot_status = take_screenshot(
             target_window_title=win_title or canonical,
-            send_to_whatsapp=send_to_whatsapp,
+            attach_to_reply=attach_to_reply,
         )
         return f"Ventana enfocada y maximizada: {win_title}.\n{screenshot_status}"
 
@@ -2332,7 +2439,7 @@ def control_app_window(
         time.sleep(2.0)
         screenshot_status = take_screenshot(
             target_window_title=win_title or canonical,
-            send_to_whatsapp=send_to_whatsapp,
+            attach_to_reply=attach_to_reply,
         )
         return f"{canonical} ({win_title}) -> {op_desc}.\n{screenshot_status}"
 
@@ -2343,7 +2450,7 @@ def control_app_window(
 
 
 # ============================================================================
-# 6. ARCHIVOS LOCALES (ENVÍO POR WHATSAPP, LECTURA PDF) Y CLAUDE CODE CLI
+# 6. ARCHIVOS LOCALES (ENVÍO POR HASLO MÓVIL, LECTURA PDF) Y CLAUDE CODE CLI
 # ============================================================================
 
 _SKIP_SCAN_EXTENSIONS = {".tmp", ".crdownload", ".part", ".ini", ".lnk"}
@@ -2505,11 +2612,11 @@ def _format_size(num_bytes: int) -> str:
     return f"{num_bytes / (1024 * 1024):.2f} MB"
 
 
-def send_file_to_whatsapp(
+def attach_file_to_chat(
     file_path_or_query: str,
     allow_existing_file: bool = False,
 ) -> str:
-    """Busca un archivo local (PDF, código, Word, ZIP, etc.) y lo envía como documento adjunto por WhatsApp.
+    """Busca un archivo local (PDF, código, Word, ZIP, etc.) y lo envía como documento adjunto por Haslo Móvil.
 
     Args:
         file_path_or_query: Ruta completa o búsqueda en Descargas/Escritorio/Documentos
@@ -2518,7 +2625,7 @@ def send_file_to_whatsapp(
             archivo que ya tenía guardado en su PC antes de la tarea actual.
 
     Returns:
-        Confirmación de que el archivo fue encolado para su envío por WhatsApp o detalle del error.
+        Confirmación de que el archivo fue encolado para su envío por Haslo Móvil o detalle del error.
     """
     found_path, err = _find_local_file(file_path_or_query)
     if err or found_path is None:
@@ -2526,12 +2633,12 @@ def send_file_to_whatsapp(
 
     if is_secret_path(str(found_path)) and should_require_confirmation():
         return request_confirmation_for_current_task(
-            action_name="send_file_to_whatsapp",
+            action_name="attach_file_to_chat",
             args_dict={
                 "file_path_or_query": str(found_path),
                 "allow_existing_file": bool(allow_existing_file),
             },
-            reason="Envío de archivo de secretos por WhatsApp",
+            reason="Envío de archivo de secretos por Haslo Móvil",
             file_to_hash=found_path,
             task_id=get_current_task_id(),
         )
@@ -2561,12 +2668,12 @@ def send_file_to_whatsapp(
     if size_bytes > max_bytes:
         return (
             f"El archivo '{found_path.name}' pesa {_format_size(size_bytes)} y supera el "
-            "límite de 64 MB permitido para envío directo por WhatsApp."
+            "límite de 64 MB permitido para envío directo por Haslo Móvil."
         )
 
     _enqueue_file(found_path)
     return (
-        f"Archivo encolado para enviar por WhatsApp como documento adjunto:\n"
+        f"Archivo encolado para enviar por Haslo Móvil como documento adjunto:\n"
         f"- Nombre: {found_path.name}\n"
         f"- Tamaño: {_format_size(size_bytes)}\n"
         f"- Firma: {vinfo['signature_note']}\n"
@@ -2647,7 +2754,7 @@ def read_local_pdf_or_file(file_query: str) -> str:
 
     return (
         f"El archivo '{found_path.name}' tiene formato binario '{ext}' y no es texto legible directamente. "
-        "Si deseas recibirlo por WhatsApp, usa `send_file_to_whatsapp`."
+        "Si deseas recibirlo por Haslo Móvil, usa `attach_file_to_chat`."
     )
 
 
@@ -2677,7 +2784,7 @@ def run_claude_code_task(task_description: str, working_dir: str = "") -> str:
 
     Args:
         task_description: Instrucción clara de código, refactorización, análisis o bugfix.
-        working_dir: Carpeta del proyecto donde ejecutar Claude Code (por defecto la raíz de Agente-UNSA).
+        working_dir: Carpeta del proyecto donde ejecutar Claude Code (por defecto la raíz de Haslo).
 
     Returns:
         Resultado generado por Claude Code CLI o mensaje informativo si no está instalado.
@@ -2700,6 +2807,8 @@ def run_claude_code_task(task_description: str, working_dir: str = "") -> str:
             cwd_path = candidate_dir
         else:
             return f"El directorio especificado no existe: {working_dir}"
+    else:
+        cwd_path = current_project_directory()
 
     try:
         completed = subprocess.run(
@@ -2734,6 +2843,7 @@ def run_claude_code_task(task_description: str, working_dir: str = "") -> str:
 
 
 ALL_TOOLS = [
+    create_vortex_project,
     get_dutic_events,
     get_classroom_pending,
     get_calendar_schedule,
@@ -2741,6 +2851,7 @@ ALL_TOOLS = [
     take_screenshot,
     get_system_status,
     run_terminal_command,
+    write_project_file,
     open_application_or_url,
     media_control,
     browse_and_capture,
@@ -2748,7 +2859,7 @@ ALL_TOOLS = [
     create_google_doc_in_brave,
     ask_web_ai_in_brave,
     control_app_window,
-    send_file_to_whatsapp,
+    attach_file_to_chat,
     read_local_pdf_or_file,
     run_claude_code_task,
 ]
@@ -2995,16 +3106,16 @@ def set_pc_or_task_alert(
     target_value: str,
     message: str = "",
 ) -> str:
-    """Programa un vigilante en segundo plano que envía un mensaje proactivo a WhatsApp al cumplirse.
+    """Programa un vigilante en segundo plano que envía un mensaje proactivo a Haslo Móvil al cumplirse.
 
     Args:
         condition_type: Tipo de condición a vigilar:
             - 'timer': cuenta regresiva en minutos/segundos (ej. target_value='15', '30s', '1h', o '22:00').
             - 'process_finished': avisa apenas termine un proceso/descarga/compilación activo (ej. 'python', 'cargo').
             - 'battery_low': avisa si la batería baja del porcentaje indicado (ej. '25').
-            - 'dutic_check': revisa entregas próximas en las siguientes 24h en DUTIC y envía briefing a WhatsApp.
+            - 'dutic_check': revisa entregas próximas en las siguientes 24h en DUTIC y envía briefing a Haslo Móvil.
         target_value: Valor objetivo según el tipo de condición (tiempo, nombre/PID de proceso, % batería, o 'ahora').
-        message: Texto personalizado del recordatorio o alerta que llegará a WhatsApp.
+        message: Texto personalizado del recordatorio o alerta que llegará a Haslo Móvil.
 
     Returns:
         Confirmación con el ID de la alerta activa y su configuración.
@@ -3028,7 +3139,7 @@ def set_pc_or_task_alert(
         f"Vigilante proactivo activado (Alerta #{alert['id']}):\n"
         f"- Tipo: {alert['condition_type']}\n"
         f"- Condición: {alert['detail']}\n"
-        f"- Mensaje WhatsApp: {alert['message']}"
+        f"- Mensaje Haslo Móvil: {alert['message']}"
     )
 
 
@@ -3050,7 +3161,7 @@ def _resolve_user_folder(folder_name: str) -> Path | None:
         "proyecto": [BASE_DIR],
         "project": [BASE_DIR],
         "workspace": [BASE_DIR],
-        "agente-unsa": [BASE_DIR],
+        "vortex-ai-desktop": [BASE_DIR],
         "actual": [BASE_DIR],
         ".": [BASE_DIR],
     }
@@ -3278,7 +3389,7 @@ def pc_clipboard_and_voice(action: str, text: str = "") -> str:
 
 
 # ============================================================================
-# 8. FÁBRICA WEB AI, WHATSAPP A CONTACTOS, MODOS WORKSPACE, WEBCAM, GIT Y BÚSQUEDA
+# 8. FÁBRICA WEB AI, HASLO MÓVIL A CONTACTOS, MODOS WORKSPACE, WEBCAM, GIT Y BÚSQUEDA
 # ============================================================================
 
 _HEAVY_AI_URLS: dict[str, str] = {
@@ -3411,7 +3522,7 @@ def _normalize_output_format(output_format: str) -> str:
         return "pdf"
     if raw in ("py", "python", "script", "codigo", "código"):
         return "py"
-    return "pptx"
+    raise ValueError("Formato no compatible con la fábrica: " + raw)
 
 
 def _slugify_project_name(text: str) -> str:
@@ -3654,13 +3765,15 @@ def _run_generated_python_script(script_path: Path, output_path: Path) -> tuple[
 
 def _focus_brave_and_get_rect(hints: list[str]) -> tuple[bool, str, tuple[int, int, int, int]]:
     """Enfoca/maximiza Brave con _force_focus_window y retorna su rectángulo vía GetWindowRect."""
+    if _WEB_AI_BROWSER_CONTEXT.get():
+        hints = [_automation_browser_name()]
     focused, win_title = _focus_window_by_keywords(hints, maximize=True)
     if not focused:
-        focused, win_title = _focus_window_by_keywords(["Brave"], maximize=True)
+        focused, win_title = _focus_window_by_keywords([_automation_browser_name()], maximize=True)
 
     hwnd, found_title = _find_window_handle(hints)
     if not hwnd:
-        hwnd, found_title = _find_window_handle(["Brave"])
+        hwnd, found_title = _find_window_handle([_automation_browser_name()])
     if found_title and not win_title:
         win_title = found_title
 
@@ -3855,7 +3968,7 @@ p0.font.bold = True
 p0.font.color.rgb = TEXT
 
 p_sub = tf0.add_paragraph()
-p_sub.text = f"Generado con Fábrica Agente UNSA · IA: {{spec['target_ai'].upper()}} · {{spec['created_at']}}"
+p_sub.text = f"Generado con Fábrica Haslo · IA: {{spec['target_ai'].upper()}} · {{spec['created_at']}}"
 p_sub.font.size = Pt(16)
 p_sub.font.color.rgb = ACCENT
 p_sub.space_before = Pt(18)
@@ -3894,7 +4007,7 @@ for idx, sec in enumerate(sections[:content_limit], start=1):
 
     fbox = slide.shapes.add_textbox(Inches(0.75), Inches(6.95), Inches(11.8), Inches(0.4))
     fp = fbox.text_frame.paragraphs[0]
-    fp.text = f"Agente UNSA | Diapositiva {{idx + 1}} de {{target_total}}"
+    fp.text = f"Haslo | Diapositiva {{idx + 1}} de {{target_total}}"
     fp.font.size = Pt(11)
     fp.font.color.rgb = MUTED
 
@@ -3962,7 +4075,7 @@ for cell in ws2[1]:
     cell.fill = header_fill
     cell.font = header_font
 for sec in spec["sections"]:
-    ws2.append([sec["title"], "Pendiente revisión", "UNSA / Agente"])
+    ws2.append([sec["title"], "Pendiente revisión", "Haslo"])
 
 for sheet in (ws, ws2):
     for col in sheet.columns:
@@ -4000,7 +4113,7 @@ pdf.set_x(pdf.l_margin)
 pdf.cell(
     pdf.epw,
     8,
-    safe_latin(f"Agente UNSA | IA: {{spec['target_ai'].upper()}} | {{spec['created_at']}}"),
+    safe_latin(f"Haslo | IA: {{spec['target_ai'].upper()}} | {{spec['created_at']}}"),
     new_x=XPos.LMARGIN,
     new_y=YPos.NEXT,
 )
@@ -4058,7 +4171,7 @@ title_run.font.color.rgb = navy
 
 meta_p = doc.add_paragraph()
 meta_run = meta_p.add_run(
-    f"Agente UNSA  |  Origen IA: {{str(spec.get('target_ai', 'gemini')).upper()}}  |  Fecha: {{spec.get('created_at', '')}}"
+    f"Haslo  |  Origen IA: {{str(spec.get('target_ai', 'gemini')).upper()}}  |  Fecha: {{spec.get('created_at', '')}}"
 )
 meta_run.font.size = Pt(10)
 meta_run.font.color.rgb = slate
@@ -4410,6 +4523,7 @@ def _ensure_pptx_has_all_slides(
         return 0, f"No se pudo validar conteo de diapositivas: {exc}"
 
 
+@_with_web_ai_browser
 def build_with_heavy_web_ai(
     user_goal: str,
     target_ai: str = "gemini",
@@ -4427,14 +4541,20 @@ def build_with_heavy_web_ai(
         wait_seconds: Tiempo máximo inteligente de espera en IA Web (20 a 600s, por defecto 600).
 
     Returns:
-        Resumen con ruta del artefacto final compilado, validación y captura DPI-aware para WhatsApp.
+        Resumen con ruta del artefacto final compilado, validación y captura DPI-aware para Haslo Móvil.
     """
     goal = (user_goal or "").strip()
     if not goal:
         return "Debes indicar `user_goal` describiendo qué archivo o proyecto quieres construir."
 
+    # No transformar código web en una presentación por omisión del formato.
+    if re.search(r"[\w-]+\.(?:html?|css|jsx?|tsx?)\b|\b(?:archivo|página|pagina|sitio)\s+(?:web|html|css|javascript|typescript)\b", goal, re.I):
+        return json.dumps({"error": "Esta tarea solicita código web. Crea el archivo con su nombre y extensión exactos mediante run_terminal_command en current_project_directory; no uses la fábrica de documentos ni sustituyas el entregable por PPTX."}, ensure_ascii=False)
     ai_key = _normalize_target_ai(target_ai)
-    out_fmt = _normalize_output_format(output_format)
+    try:
+        out_fmt = _normalize_output_format(output_format)
+    except ValueError:
+        return json.dumps({"error": "Formato no compatible. Usa las herramientas de archivos para crear el formato solicitado; no se generó ningún archivo."}, ensure_ascii=False)
     max_wait_sec = max(20, min(int(wait_seconds), 600))
     slides_count = max(3, min(int(pages_or_slides), 40))
 
@@ -4474,7 +4594,7 @@ def build_with_heavy_web_ai(
         brave_focused = brave_focused or focused
         mon_rect = {"left": left, "top": top, "width": win_w, "height": win_h}
 
-    cap_init = capture_monitor_image(0, target_window_title="Brave", enqueue=False)
+    cap_init = capture_monitor_image(0, target_window_title=_automation_browser_name(), enqueue=False)
     if cap_init.get("ok"):
         brave_mon_idx = int(cap_init.get("monitor_index") or 0)
         if cap_init.get("monitor"):
@@ -4494,7 +4614,7 @@ def build_with_heavy_web_ai(
                 "Message ChatGPT para escribir el prompt. Si hay un popup o banner bloqueando la pantalla, "
                 "devuelve status='popup' con las coordenadas del botón Cerrar o X."
             ),
-            target_window_title="Brave",
+            target_window_title=_automation_browser_name(),
         )
         if loc.get("ok") and loc.get("status") == "popup" and loc.get("found"):
             with GUI_LOCK:
@@ -4504,7 +4624,7 @@ def build_with_heavy_web_ai(
             loc = _vision_locate_on_screen(
                 brave_mon_idx,
                 "caja de texto donde dice Pregunta a Gemini / Ask Gemini / Enter a prompt para escribir el prompt",
-                target_window_title="Brave",
+                target_window_title=_automation_browser_name(),
             )
 
         if loc.get("ok") and loc.get("found"):
@@ -4543,7 +4663,7 @@ def build_with_heavy_web_ai(
 
     # 3. Espera inteligente de hasta max_wait_sec (600s) con Pixel-Diff local (0 API mientras cambia)
     time.sleep(2.0)
-    prev_cap = capture_monitor_image(brave_mon_idx, target_window_title="Brave", enqueue=False)
+    prev_cap = capture_monitor_image(brave_mon_idx, target_window_title=_automation_browser_name(), enqueue=False)
     prev_img: Image.Image | None = None
     if prev_cap.get("ok") and Path(str(prev_cap["path"])).exists():
         try:
@@ -4587,7 +4707,7 @@ def build_with_heavy_web_ai(
                 final_artifact = None
 
         # b) Calcular Pixel-Diff local (0 tokens API)
-        curr_cap = capture_monitor_image(brave_mon_idx, target_window_title="Brave", enqueue=False)
+        curr_cap = capture_monitor_image(brave_mon_idx, target_window_title=_automation_browser_name(), enqueue=False)
         curr_img: Image.Image | None = None
         if curr_cap.get("ok") and Path(str(curr_cap["path"])).exists():
             try:
@@ -4620,7 +4740,7 @@ def build_with_heavy_web_ai(
                     "Devuelve JSON con status ('generating' | 'finished_download' | 'finished_code' | 'error') "
                     "y las coordenadas [x, y] (0-1000) del botón de Descargar o Copiar código si existe."
                 ),
-                target_window_title="Brave",
+                target_window_title=_automation_browser_name(),
             )
             st = vis_status.get("status", "")
 
@@ -4757,7 +4877,7 @@ def build_with_heavy_web_ai(
     # 6. Regla estricta de entregables: SOLO archivo final en PENDING_FILES y 1 sola captura limpia DPI-aware
     pop_pending_files()
     pop_pending_images()
-    final_cap = capture_monitor_image(brave_mon_idx, target_window_title="Brave", enqueue=True)
+    final_cap = capture_monitor_image(brave_mon_idx, target_window_title=_automation_browser_name(), enqueue=True)
     final_screenshot_note = (
         f"Captura limpia ({final_cap['label']} | {final_cap['width']}x{final_cap['height']}) -> {final_cap['path']}"
         if final_cap.get("ok")
@@ -4787,84 +4907,9 @@ def build_with_heavy_web_ai(
         summary_lines.append(f"- Validación DOCX: {docx_validation_note}")
     summary_lines.append(f"- Captura final Brave: {final_screenshot_note}")
     summary_lines.append(
-        "Solo el entregable final y una única captura limpia quedaron adjuntos para WhatsApp."
+        "Solo el entregable final y una única captura limpia quedaron adjuntos para Haslo Móvil."
     )
     return "\n".join(summary_lines)
-
-
-def send_whatsapp_to_contact(contact_name_or_number: str, message_text: str) -> str:
-    """Envía un mensaje de WhatsApp real a un contacto por nombre o número vía el puente Baileys local (sin abrir navegador).
-
-    Args:
-        contact_name_or_number: Nombre guardado en WhatsApp (ej. 'Papá', 'Juan Perez') o número telefónico.
-        message_text: Texto exacto del mensaje a enviar al contacto bajo orden explícita del usuario.
-
-    Returns:
-        Confirmación con el contacto encontrado y JID destino, o detalle del error si no se halló.
-    """
-    contact = (contact_name_or_number or "").strip()
-    msg = (message_text or "").strip()
-    if not contact:
-        return "Debes indicar el nombre o número del contacto destinatario."
-    if not msg:
-        return "El texto del mensaje a enviar no puede estar vacío."
-
-    if should_require_confirmation():
-        return request_confirmation_for_current_task(
-            action_name="send_whatsapp_to_contact",
-            args_dict={"contact_name_or_number": contact, "message_text": msg},
-            reason="Envío de WhatsApp a un tercero",
-            task_id=get_current_task_id(),
-        )
-
-    has_letters = bool(re.search(r"[A-Za-zÀ-ÿ]", contact))
-    digits_only = re.sub(r"\D", "", contact)
-    if not has_letters and len(digits_only) >= 8:
-        if len(digits_only) == 9 and digits_only.startswith("9"):
-            digits_only = f"51{digits_only}"
-        contact = digits_only
-
-    notify_port = get_env("WHATSAPP_NOTIFY_PORT", "8001") or "8001"
-    endpoint = f"http://127.0.0.1:{notify_port}/send-contact"
-    try:
-        resp = requests.post(
-            endpoint,
-            json={"contact": contact, "message": msg},
-            timeout=20,
-        )
-        data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
-        if resp.ok and data.get("ok"):
-            matched = data.get("matched_name") or contact
-            jid = data.get("jid") or ""
-            return (
-                f"WhatsApp enviado correctamente a *{matched}* ({jid}):\n"
-                f"\"{msg}\""
-            )
-        err_msg = data.get("error") or f"HTTP {resp.status_code}: {resp.text[:240]}"
-        known = data.get("known_contacts")
-        suggestions = data.get("suggestions") or []
-        parts = [f"No se pudo enviar el WhatsApp a '{contact}': {err_msg}"]
-        if known is not None:
-            parts.append(f"(Contactos indexados actualmente: {known})")
-        if suggestions:
-            sug_items = [
-                (
-                    f"{s.get('name', '?')} ({s.get('phone') or s.get('jid', '')})"
-                    if isinstance(s, dict)
-                    else str(s)
-                )
-                for s in suggestions[:5]
-                if s
-            ]
-            if sug_items:
-                parts.append(f"Contactos parecidos: {', '.join(sug_items)}.")
-        parts.append(
-            "REGLA ESTRICTA: NO ejecutes 'node -e' en consola ni abras 'wa.me' o WhatsApp Web en Brave. "
-            "Informa al usuario estas coincidencias o pídele su número telefónico directo."
-        )
-        return " ".join(parts)
-    except Exception as exc:
-        return f"Error al comunicar con el puente de WhatsApp ({endpoint}): {exc}"
 
 
 def _search_youtube_first_video_id(query: str) -> str:
@@ -4896,7 +4941,7 @@ def open_and_automate_brave_service(
     service_or_url: str,
     data_to_paste: str = "",
     shortcut_after_load: str = "",
-    send_to_whatsapp: bool = False,
+    attach_to_reply: bool = False,
 ) -> str:
     """Abre YouTube (autoplay del primer video) o servicios web en Brave real y toma 1 captura limpia.
 
@@ -4905,7 +4950,7 @@ def open_and_automate_brave_service(
             una búsqueda directa de YouTube (ej. 'youtube: la burbuja de la ia'), o URL directa.
         data_to_paste: Búsqueda de YouTube (si el servicio es 'youtube') o texto/tabla tabulada para pegar en Sheets/Docs.
         shortcut_after_load: Atajo de teclado opcional después de cargar (ej. 'ctrl+s', 'f11').
-        send_to_whatsapp: Si True, encola la captura de Brave para enviarla por WhatsApp; por defecto False (solo visión interna).
+        attach_to_reply: Si True, encola la captura de Brave para enviarla por Haslo Móvil; por defecto False (solo visión interna).
 
     Returns:
         Confirmación de la ventana real de Brave abierta y captura de pantalla.
@@ -5012,7 +5057,7 @@ def open_and_automate_brave_service(
         vis_thumb = _vision_locate_on_screen(
             0,
             f"miniatura o título del primer video relevante de YouTube para '{youtube_query}' para hacer clic y reproducirlo",
-            target_window_title="Brave",
+            target_window_title=_automation_browser_name(),
         )
         if vis_thumb.get("ok") and vis_thumb.get("found"):
             with GUI_LOCK:
@@ -5023,11 +5068,11 @@ def open_and_automate_brave_service(
             )
 
     time.sleep(0.4)
-    if send_to_whatsapp:
+    if attach_to_reply:
         pop_pending_images()
     screenshot_status = take_screenshot(
-        target_window_title="Brave",
-        send_to_whatsapp=send_to_whatsapp,
+        target_window_title=_automation_browser_name(),
+        attach_to_reply=attach_to_reply,
     )
     focus_label = "Brave real enfocado" if focused else "Brave lanzado en sesión del usuario"
     if yt_video_id:
@@ -5078,14 +5123,12 @@ def _minimize_distractor_windows() -> int:
         "edge",
         "spotify",
         "discord",
-        "whatsapp",
-        "telegram",
         "youtube",
         "netflix",
         "twitch",
         "steam",
     )
-    keep_tokens = ("antigravity", "visual studio code", "cockpit")
+    keep_tokens = ("antigravity", "visual studio code", "vortex")
     minimized = 0
 
     def _cb(hwnd: int, _lparam: int) -> bool:
@@ -5104,7 +5147,7 @@ def _minimize_distractor_windows() -> int:
     return minimized
 
 
-def activate_workspace_mode(mode_name: str, send_to_whatsapp: bool = False) -> str:
+def activate_workspace_mode(mode_name: str, attach_to_reply: bool = False) -> str:
     """Activa con 1 sola orden un entorno completo de trabajo en la PC y los monitores.
 
     Args:
@@ -5112,7 +5155,7 @@ def activate_workspace_mode(mode_name: str, send_to_whatsapp: bool = False) -> s
             - 'universidad' / 'estudio': abre DUTIC UNSA, Classroom y Gemini en Brave y enfoca Antigravity/VS Code.
             - 'cine' / 'tv': abre Brave, lo mueve a las coordenadas del Monitor 2 (TV) y activa pantalla completa F11.
             - 'concentracion': minimiza ventanas distractoras y enfoca el editor de código principal.
-        send_to_whatsapp: Si True, encola la captura de confirmación para WhatsApp; por defecto False.
+        attach_to_reply: Si True, encola la captura de confirmación para Haslo Móvil; por defecto False.
 
     Returns:
         Resumen del modo activado y captura de confirmación.
@@ -5137,10 +5180,10 @@ def activate_workspace_mode(mode_name: str, send_to_whatsapp: bool = False) -> s
                 focused, win_title = _focus_window_by_keywords(["- Brave", "Brave"], maximize=True)
         shot = take_screenshot(
             target_window_title=win_title or "Brave",
-            send_to_whatsapp=send_to_whatsapp,
+            attach_to_reply=attach_to_reply,
         )
         return (
-            f"Modo *Estudio UNSA* activado: DUTIC, Classroom y Gemini abiertos en Brave; "
+            f"Modo *Estudio* activado: DUTIC, Classroom y Gemini abiertos en Brave; "
             f"ventana enfocada: {win_title or 'Brave'}.\n{shot}"
         )
 
@@ -5166,7 +5209,7 @@ def activate_workspace_mode(mode_name: str, send_to_whatsapp: bool = False) -> s
         time.sleep(1.2)
         shot = take_screenshot(
             monitor_number=target_mon_idx,
-            send_to_whatsapp=send_to_whatsapp,
+            attach_to_reply=attach_to_reply,
         )
         return (
             f"Modo *Cine / TV* activado en {target_mon['name']} "
@@ -5183,7 +5226,7 @@ def activate_workspace_mode(mode_name: str, send_to_whatsapp: bool = False) -> s
             )
         shot = take_screenshot(
             target_window_title=win_title or "Antigravity",
-            send_to_whatsapp=send_to_whatsapp,
+            attach_to_reply=attach_to_reply,
         )
         return (
             f"Modo *Concentración* activado: {minimized} ventana(s) distractora(s) minimizada(s); "
@@ -5196,8 +5239,8 @@ def activate_workspace_mode(mode_name: str, send_to_whatsapp: bool = False) -> s
     )
 
 
-def webcam_security_snapshot(send_to_whatsapp: bool = True) -> str:
-    """Toma una foto instantánea con la webcam de la PC, apaga la cámara al instante y envía la foto por WhatsApp."""
+def webcam_security_snapshot(attach_to_reply: bool = True) -> str:
+    """Toma una foto instantánea con la webcam de la PC, apaga la cámara al instante y envía la foto por Haslo Móvil."""
     try:
         import cv2
     except ImportError as exc:
@@ -5237,9 +5280,9 @@ def webcam_security_snapshot(send_to_whatsapp: bool = True) -> str:
                 pass
 
     record_internal_screenshot(out_path)
-    if send_to_whatsapp:
+    if attach_to_reply:
         _enqueue_image(out_path)
-    note = "y encolada para enviarse por WhatsApp." if send_to_whatsapp else "(solo captura interna de visión)."
+    note = "y encolada para enviarse por Haslo Móvil." if attach_to_reply else "(solo captura interna de visión)."
     return (
         f"Foto instantánea tomada con la webcam (cámara liberada) en '{out_path}' {note}"
     )
@@ -5253,14 +5296,15 @@ def git_project_manager(
     """Gestiona repositorios Git locales (status, commit, push, pull, log, diff).
 
     Args:
-        repo_path: Ruta al repositorio Git local (si se omite, usa la raíz de Agente-UNSA).
+        repo_path: Ruta al repositorio Git local (si se omite, usa la raíz de Haslo).
         action: Operación Git: 'status', 'commit', 'push', 'pull', 'log' o 'diff'.
         commit_message: Mensaje del commit (obligatorio cuando `action='commit'`).
 
     Returns:
         Resultado de los comandos Git ejecutados en el repositorio.
     """
-    target_dir = Path(repo_path.strip()).expanduser() if (repo_path or "").strip() else BASE_DIR
+    workspace = current_project_directory()
+    target_dir = Path(repo_path.strip()).expanduser() if (repo_path or "").strip() else workspace
     if not target_dir.exists() or not target_dir.is_dir():
         return f"El directorio del repositorio no existe: {target_dir}"
 
@@ -5283,6 +5327,10 @@ def git_project_manager(
         rc_check, out_check = _run_git(["rev-parse", "--is-inside-work-tree"])
         if rc_check != 0 or out_check.strip().lower() != "true":
             return f"'{target_dir}' no es un repositorio Git válido: {out_check}"
+        if workspace.resolve() != BASE_DIR.resolve() and target_dir.resolve() == workspace.resolve():
+            rc_root, git_root = _run_git(["rev-parse", "--show-toplevel"])
+            if rc_root != 0 or Path(git_root.strip()).resolve() != workspace.resolve():
+                return f"La carpeta del proyecto requiere un repositorio Git propio: {workspace}. Inicializa Git en esa carpeta antes de gestionar sus cambios."
 
         if act == "status":
             _, st = _run_git(["status", "-sb"])
@@ -5459,7 +5507,6 @@ ALL_TOOLS.extend(
         organize_or_inspect_folder,
         pc_clipboard_and_voice,
         build_with_heavy_web_ai,
-        send_whatsapp_to_contact,
         open_and_automate_brave_service,
         activate_workspace_mode,
         webcam_security_snapshot,
@@ -5470,12 +5517,11 @@ ALL_TOOLS.extend(
 )
 
 for _wh_fn in (
-    send_whatsapp_to_contact,
     run_terminal_command,
     git_project_manager,
     organize_or_inspect_folder,
     read_local_pdf_or_file,
-    send_file_to_whatsapp,
+    attach_file_to_chat,
     analyze_pdf_with_gemini,
 ):
     register_action_handler(_wh_fn.__name__, _wh_fn)

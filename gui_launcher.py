@@ -1,4 +1,4 @@
-"""Lanzador silencioso del Cockpit Pro (FastAPI + WhatsApp Bridge + Brave App Mode)."""
+"""Lanzador silencioso de Haslo (FastAPI + App Mode)."""
 
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ from agent_core.config import TEMP_DIR, get_env
 
 ROOT_DIR = Path(__file__).resolve().parent
 VENV_PYTHON = ROOT_DIR / ".venv" / "Scripts" / "python.exe"
-WHATSAPP_DIR = ROOT_DIR / "whatsapp_bridge"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
 DAEMON_FLAGS = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
@@ -66,18 +65,9 @@ def _kill_pid_tree(pid: int) -> None:
 
 
 def cleanup_orphan_processes() -> bool:
-    """Cierra procesos previos del servidor FastAPI y del puente WhatsApp."""
+    """Cierra procesos previos del servidor FastAPI."""
     pids: set[int] = set()
-    wa_dir_resolved = WHATSAPP_DIR.resolve()
     root_resolved = ROOT_DIR.resolve()
-
-    for conn in psutil.net_connections(kind="inet"):
-        try:
-            if conn.laddr and conn.laddr.port == AGENT_PORT and conn.pid:
-                if conn.pid != os.getpid():
-                    pids.add(conn.pid)
-        except Exception:
-            continue
 
     for proc in psutil.process_iter(["pid", "name", "cmdline"]):
         try:
@@ -90,20 +80,8 @@ def cleanup_orphan_processes() -> bool:
             if name in ("python.exe", "pythonw.exe") and (
                 "agent_core.server" in cmdline
                 or "agent_core\\server.py" in cmdline
-                or "uvicorn" in cmdline
-            ):
+            ) and Path(proc.cwd()).resolve() == root_resolved:
                 pids.add(pid)
-            elif name in ("node.exe", "node"):
-                is_wa = "whatsapp_bridge" in cmdline
-                if not is_wa and "index.js" in cmdline:
-                    try:
-                        cwd = Path(proc.cwd()).resolve()
-                        if cwd in (wa_dir_resolved, root_resolved):
-                            is_wa = True
-                    except (psutil.AccessDenied, psutil.NoSuchProcess, OSError):
-                        pass
-                if is_wa:
-                    pids.add(pid)
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
 
@@ -180,10 +158,6 @@ def launch(open_browser: bool = True) -> int:
         _show_error("Entorno no encontrado", f"No se encontró Python en:\n{VENV_PYTHON}")
         return 1
 
-    if not WHATSAPP_DIR.exists():
-        _show_error("Carpeta faltante", f"No se encontró:\n{WHATSAPP_DIR}")
-        return 1
-
     cleanup_orphan_processes()
     TEMP_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -192,7 +166,6 @@ def launch(open_browser: bool = True) -> int:
     env["PYTHONIOENCODING"] = "utf-8"
 
     backend_log = open(TEMP_DIR / "backend.log", "w", encoding="utf-8", errors="replace")
-    wa_log = open(TEMP_DIR / "whatsapp.log", "w", encoding="utf-8", errors="replace")
 
     backend_proc = subprocess.Popen(
         [
@@ -222,16 +195,6 @@ def launch(open_browser: bool = True) -> int:
         )
         return 1
 
-    subprocess.Popen(
-        ["node", "index.js"],
-        cwd=str(WHATSAPP_DIR),
-        env=env,
-        stdout=wa_log,
-        stderr=subprocess.STDOUT,
-        stdin=subprocess.DEVNULL,
-        creationflags=DAEMON_FLAGS,
-    )
-
     if open_browser:
         open_dashboard_app(DASHBOARD_URL)
 
@@ -239,7 +202,7 @@ def launch(open_browser: bool = True) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Lanzador Agente UNSA Cockpit")
+    parser = argparse.ArgumentParser(description="Lanzador Haslo")
     parser.add_argument("--no-browser", action="store_true", help="No abrir ventana de Brave")
     args = parser.parse_args()
     sys.exit(launch(open_browser=not args.no_browser))

@@ -1,200 +1,139 @@
-# Agente-UNSA 🤖🎓
+<div align="center">
 
-Asistente y agente personal autónomo impulsado por la **API de Google Gemini (`google-genai`)**, diseñado originalmente para estudiantes de la **Universidad Nacional de San Agustín (UNSA)** y usuarios de Windows que buscan integrar su vida académica y productividad con el control directo de su computadora desde **WhatsApp** o un **Dashboard Web local**.
+<img src="assets/haslo-symbol.png" alt="Logo de Haslo" width="220">
 
-Integra **Google Classroom**, **DUTIC (Moodle UNSA)**, **Google Drive**, **Google Calendar** y **WhatsApp** (texto, notas de voz e imágenes), con herramientas para interactuar directamente con la PC local: abrir aplicaciones, navegar enlaces, buscar y analizar archivos/PDFs, apoyar en programación, ejecutar comandos y programar alertas o automatizaciones.
+# Haslo
 
----
+**Tu computadora y tus proyectos, conectados con tu app móvil.**
 
-> [!WARNING]
-> **Proyecto en desarrollo activo (WIP) y aviso de uso responsable**
->
-> `Agente-UNSA` se encuentra actualmente en **desarrollo activo** y **todavía no está pulido por completo** (puede presentar errores, comportamientos inesperados o dependencias específicas de Windows).
->
-> **Úsalo con precaución y criterio:** este agente tiene capacidades reales sobre tu equipo local —puede ejecutar comandos de PowerShell, controlar mouse y teclado, leer/organizar archivos, operar repositorios Git, tomar capturas de pantalla o fotos de webcam y enviar mensajes de WhatsApp—. Aunque incluye capas de seguridad (confirmación explícita para acciones críticas, whitelist de número y revisión básica de privacidad en capturas), **siempre debes supervisar su uso y revisar la configuración antes de ejecutarlo en tu entorno**.
->
-> Si te resulta útil, ¡siéntete libre de probarlo, adaptarlo y mejorarlo a tus necesidades!
+C++20 · Qt · Python · Kotlin · Jetpack Compose
 
----
+</div>
 
-## 1. Funcionalidades y Herramientas Implementadas
+## Qué hace
 
-El agente expone **35 herramientas** mediante *Function Calling* de Gemini (con enrutamiento automático entre modelos rápidos y complejos, memoria conversacional reciente y modo multimodal):
+Haslo combina una aplicación nativa de Windows con una app Android. Ambas trabajan sobre el mismo backend y el mismo historial: no se prepara una respuesta distinta para el teléfono.
 
-### 🎓 Productividad Académica y UNSA
-- **DUTIC UNSA (Moodle):** `get_dutic_events` lee entregas, cuestionarios y eventos próximos desde tu feed iCal (`.ics`).
-- **Google Classroom y Drive:** `get_classroom_pending` lista cursos activos, tareas pendientes y anuncios; `download_classroom_attachment` descarga adjuntos de Drive directamente vía API sin abrir el navegador.
-- **Google Calendar:** `get_calendar_schedule` consulta tu agenda diaria (zona horaria `America/Lima`) y calcula huecos libres; `create_calendar_event` agenda bloques de estudio o recordatorios con alarmas.
-- **Análisis de documentos y videos:** `analyze_pdf_with_gemini` analiza PDFs locales de forma nativa con Gemini API; `summarize_youtube_video` extrae transcripciones con marcas de tiempo o metadatos de YouTube.
-- **Asistencia con IA Web / Docs:** `ask_web_ai_in_brave`, `build_with_heavy_web_ai` y `create_google_doc_in_brave` permiten automatizar consultas complejas o generar documentos `.docx` estructurados desde Brave.
+- Chats individuales con contexto, historial, títulos automáticos e importación de contexto.
+- Proyectos que agrupan conversaciones y carpetas de trabajo.
+- Sincronización de mensajes, proyectos y avisos mientras los clientes están abiertos y conectados.
+- Conexión móvil mediante QR y enlace HTTPS temporal administrado desde Windows.
+- Visor de imágenes en Android, con ampliación y desplazamiento, sin guardarlas en la galería.
+- Dictado de voz a texto: el usuario revisa el borrador y pulsa Enviar.
+- Markdown legible, listas, negritas, cursivas, subrayado compatible y bloques de código con Copiar.
+- Respuestas sin nombre del modelo en el chat; se muestra la duración disponible.
+- Varias claves de Gemini y GLM, comprobación, edición y cambio de proveedor según disponibilidad.
+- Herramientas locales para archivos, terminal, documentos, navegador, capturas y monitores.
+- Google Classroom, Drive y Calendar mediante OAuth, y calendario DUTIC mediante iCal.
+- Memoria persistente, recordatorios y bandeja de avisos sincronizada.
+- Temas claro y oscuro; menús y confirmaciones nativos en escritorio.
 
-### 💻 Control de PC, Archivos y Programación
-- **Estado y monitoreo del sistema:** `get_system_status` (CPU, RAM, disco, batería y Top 5 procesos), `take_screenshot` (soporte multimonitor inteligente) y `webcam_security_snapshot` (foto rápida con cámara web).
-- **Terminal y desarrollo:** `run_terminal_command` (PowerShell con timeout de seguridad), `git_project_manager` (`status`, `commit`, `push`, `pull`, `log`, `diff`) y `run_claude_code_task` (delegación de tareas a Claude Code CLI).
-- **Archivos y descargas:** `deep_search_in_files` (búsqueda dentro de PDFs, código y texto en Desktop/Downloads/Documents), `read_local_pdf_or_file`, `organize_or_inspect_folder`, `list_recent_downloads`, `wait_for_new_download` y `verify_file`.
-- **Aplicaciones, ventanas y navegador:** `open_application_or_url`, `control_app_window` (VS Code, Brave, Antigravity), `activate_workspace_mode` (entornos completos de trabajo), `browse_and_capture` (Playwright/Chromium) y `open_and_automate_brave_service` (YouTube y servicios en Brave).
-- **Interacción directa:** `gui_click_and_type` (mouse/teclado por coordenadas o visión), `media_control` (volumen, pausa/reproducción, bloqueo de pantalla) y `pc_clipboard_and_voice` (portapapeles y lectura en voz alta).
+## Arquitectura
 
-### 💬 WhatsApp, Notificaciones y Dashboard
-- **Puente WhatsApp (`whatsapp_bridge/`):** Basado en `@whiskeysockets/baileys`, con whitelist estricta (`ALLOWED_PHONE_NUMBER`), soporte para mensajes de texto, notas de voz (`.ogg`), imágenes y envío de documentos (`send_file_to_whatsapp`, `send_whatsapp_to_contact`).
-- **Alertas proactivas (`watchdog`):** `set_pc_or_task_alert` vigila eventos en segundo plano (batería, procesos, temporizadores, etc.) y te avisa automáticamente por WhatsApp.
-- **Dashboard Cockpit Web:** Interfaz local en `http://127.0.0.1:8000` (`agent_core/dashboard.html`) para chatear con el agente, ver métricas de la PC, línea de tiempo en vivo, notas del Segundo Cerebro, contactos rápidos VIP y estado del puente de WhatsApp.
-
-### 🧠 Memoria Permanente y Seguridad
-- **Segundo Cerebro (SQLite):** `save_to_second_brain` y `search_second_brain` persisten notas, cursos, enlaces y recordatorios en `agent_core/memory_vault.db`.
-- **Capas de seguridad (`agent_core/security.py`):**
-  - Confirmación explícita antes de acciones críticas (`CONFIRM_CRITICAL_ACTIONS=true`: mensajes a terceros, comandos riesgosos, Git destructivo, cambios masivos de archivos).
-  - Revisión básica de privacidad antes de enviar capturas al modelo (`SEND_SCREENSHOTS_TO_MODEL=true` y `assert_screen_privacy()`). *Limitación conocida:* en navegadores con varias pestañas, el título de ventana solo refleja la pestaña activa.
-  - Aislamiento de contenido externo para mitigar *prompt injection*.
-- **Servidor MCP opcional:** `agent_core/mcp_server.py` expone las herramientas mediante Model Context Protocol (`stdio`).
-
----
-
-## 2. Arquitectura del Proyecto
-
-```text
-Agente-UNSA/
-├── agent_core/
-│   ├── agent.py          # Orquestador principal con Google Gemini API y enrutador de modelos
-│   ├── config.py         # Carga de .env, rutas, scopes OAuth y estado/cooldown de modelos
-│   ├── server.py         # Backend FastAPI (endpoints /chat, /audio, /reset y Dashboard API)
-│   ├── dashboard.html    # Interfaz web local (Dashboard Cockpit)
-│   ├── tools.py          # Herramientas de productividad, Windows, GUI, navegador y Git
-│   ├── tools_drive.py    # Integración directa con Google Classroom/Drive y análisis de PDFs
-│   ├── memory_vault.py   # Base de datos SQLite del Segundo Cerebro y confirmaciones
-│   ├── security.py       # Guardias de privacidad y confirmación de acciones críticas
-│   ├── watchdog.py       # Motor de alertas proactivas en segundo plano
-│   └── mcp_server.py     # Servidor MCP (stdio) opcional
-├── whatsapp_bridge/
-│   ├── index.js          # Cliente WhatsApp con Baileys + servidor local de notificaciones
-│   └── package.json      # Dependencias Node.js
-├── gui_launcher.py       # Lanzador gráfico de escritorio para gestionar los servicios
-├── iniciar_agente.bat    # Script de inicio rápido en Windows
-├── setup_google_auth.py  # Flujo OAuth2 único para Google Classroom, Drive y Calendar
-├── requirements.txt      # Dependencias de Python
-└── .env.example          # Plantilla de configuración (sin secretos)
+```mermaid
+flowchart LR
+    PC[Haslo Windows · Qt] -->|localhost| API[Python · FastAPI]
+    Android[Haslo Android · Compose] -->|HTTPS + token| Tunnel[Enlace temporal]
+    Tunnel --> API
+    API --> DB[(SQLite · chats, proyectos y avisos)]
+    API --> AI[Gemini / GLM]
+    API --> Tools[Herramientas de Windows]
+    API --> Education[Google / DUTIC]
 ```
 
----
+El escritorio sigue MVC: vista Qt, controlador de intenciones y adaptador HTTP. Android separa vistas Compose, controlador y modelos de transporte/persistencia. Ambos consultan la misma base de datos; la sincronización usa espera HTTP de cambios y funciona con el túnel temporal.
 
-## 3. Requisitos Previos
+| Parte | Ubicación | Tecnología |
+|---|---|---|
+| Escritorio nativo | `desktop/` | C++20, Qt Widgets y Network |
+| Backend | `agent_core/` | Python, FastAPI, SQLite |
+| Android | `mobile/` | Kotlin, Compose, OkHttp |
+| Emparejamiento | `agent_core/mobile_auth.py` | Código temporal y token |
+| Conexión externa | `agent_core/mobile_tunnel.py` | cloudflared administrado por Haslo |
+| Sincronización y vistas de imágenes | `agent_core/live_sync.py` | HTTP autenticado |
+| Avisos | `agent_core/notifications.py` | Bandeja persistente |
+| Compilación Windows | `build_haslo.ps1` | CMake, PyInstaller, despliegue Qt |
 
-- **Sistema Operativo:** Windows 10 u 11 (varias herramientas usan APIs nativas de Windows como `pywin32`, PowerShell y automatización de ventanas).
-- **Python:** 3.11 o superior.
-- **Node.js:** 18 o superior (con `npm`).
-- **Clave de API de Google Gemini:** Obtenida desde [Google AI Studio](https://aistudio.google.com/app/apikey).
-- *(Opcional)* **Proyecto en Google Cloud Console** si deseas integrar Google Classroom, Drive y Calendar.
-- *(Opcional)* **Brave Browser** si utilizarás las herramientas de automatización en Brave.
+Consulta [la arquitectura Qt](desktop/README.md) y [la matriz académica](desktop/SILABO.md) para distinguir uso real y demostraciones de los temas del curso.
 
----
+## Ejecutar y compilar Windows
 
-## 4. Instalación Paso a Paso
+Requisitos de desarrollo: Windows 10/11, Python 3.11, Qt 6 con MinGW, CMake y Ninja. La configuración incluida utiliza Qt en `C:\Qt\6.12.0\mingw_64`.
 
-### Paso 1: Clonar el repositorio
-```powershell
-git clone https://github.com/TU_USUARIO/Agente-UNSA.git
-cd Agente-UNSA
-```
-
-### Paso 2: Crear el entorno virtual e instalar dependencias de Python
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\pip.exe install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt pyinstaller
+.\build_haslo.ps1
+.\iniciar_haslo.bat
 ```
 
-Si vas a usar navegación automatizada con Playwright (`browse_and_capture`), instala también el binario de Chromium:
+El paquete limpio se genera en **`dist/Haslo-Mobile/`**. Distribuye la carpeta completa: el `.exe` necesita sus bibliotecas Qt y la subcarpeta `backend`. No incluye datos personales ni las claves configuradas en tu computadora.
+
+El script obtiene el componente del túnel desde la publicación oficial y valida su SHA-256 antes de incluirlo. No se requiere instalarlo manualmente en el equipo del usuario.
+
+Para desarrollo del backend:
+
 ```powershell
-.\.venv\Scripts\playwright.exe install chromium
+.\.venv\Scripts\python.exe -m agent_core.server
 ```
 
-### Paso 3: Instalar dependencias del puente de WhatsApp (Node.js)
+## Vincular Android
+
+1. En Windows abre **Conexiones → Haslo Móvil → Iniciar conexión**.
+2. En Android pulsa **Vincular mi PC → Escanear QR** o abre Conexión.
+3. Escanea el QR dentro de la app; no se abre un navegador.
+4. Abre la misma conversación desde cualquiera de los clientes para continuar.
+
+El código es de un solo uso y dura cinco minutos. Renovar QR invalida el código anterior. Desconectar en Windows cierra el enlace; Revocar acceso elimina la credencial de un teléfono. Android puede desconectarse y borrar su sesión local.
+
+La PC debe permanecer encendida. El enlace cambia al iniciar otro túnel. Los enlaces temporales no garantizan disponibilidad permanente. Consulta [la guía de conexión](mobile/CONEXION.md).
+
+## Android
+
+El proyecto utiliza `pe.edu.unsa.haslo`. La compilación release conserva la firma proporcionada por el equipo. Para actualizar una instalación deben coincidir el identificador y el certificado, y utilizarse un versionCode adecuado.
+
+Las pruebas de código no generan un APK:
+
 ```powershell
-cd whatsapp_bridge
-npm install
-cd ..
+cd mobile
+.\gradlew.bat testDebugUnitTest validateSigningRelease
 ```
 
-### Paso 4: Configurar variables de entorno (`.env`)
-Copia la plantilla `.env.example` a `.env` y completa tus datos:
+Genera un APK únicamente cuando se decida distribuir una versión:
+
 ```powershell
-copy .env.example .env
+.\gradlew.bat assembleRelease
 ```
 
-Variables principales en `.env`:
-- `GEMINI_API_KEY`: Tu clave de API de Google AI Studio.
-- `GEMINI_MODEL`, `GEMINI_MODELS_FAST`, `GEMINI_MODELS_COMPLEX`: Modelos de Gemini a utilizar en el enrutador.
-- `INSTITUTIONAL_EMAIL`: Tu correo institucional (ej. `tu_correo@unsa.edu.pe`), usado como contexto del perfil UNSA.
-- `DUTIC_ICAL_URL`: En DUTIC (Moodle) -> **Calendario** -> **Exportar calendario** -> *"Todos los eventos"* y *"Eventos próximos"* -> **Obtener URL del calendario**.
-- `ALLOWED_PHONE_NUMBER`: Tu número de WhatsApp con código de país, sin `+` ni espacios (ej. `51987654321`). Solo este número podrá controlar al agente.
-- `BOT_PREFIX`: Prefijo opcional (ej. `!` o `/bot`). Déjalo vacío para escribir directamente en tu chat personal.
-- `GOOGLE_CALENDAR_ID`: `primary` (por defecto) o el ID de tu calendario.
-- `AGENT_HOST`, `AGENT_PORT`, `WHATSAPP_NOTIFY_PORT`: Puertos locales (por defecto `127.0.0.1:8000` y `8001`).
+La cámara, el teclado y la instalación deben verificarse también en un teléfono físico. Las credenciales del teléfono se cifran mediante Android Keystore; las imágenes del visor se mantienen en memoria.
 
-### Paso 5: Autenticación con Google Classroom, Drive y Calendar *(Opcional)*
-1. Ve a [Google Cloud Console](https://console.cloud.google.com/), crea un proyecto y habilita:
-   - **Google Classroom API**
-   - **Google Drive API**
-   - **Google Calendar API**
-2. Configura la **Pantalla de consentimiento de OAuth** (en modo Prueba, agrega tu correo en *Usuarios de prueba*).
-3. En **Credenciales -> Crear credenciales -> ID de cliente de OAuth**, elige **Aplicación de escritorio**.
-4. Descarga el JSON, renómbralo a **`credentials.json`** y colócalo en la raíz del proyecto.
-5. Ejecuta una sola vez:
-   ```powershell
-   .\.venv\Scripts\python.exe setup_google_auth.py
-   ```
-   Se abrirá el navegador para autorizar tu cuenta y se generará `token.json` localmente (ignorado por Git).
+## Configuración e integraciones
 
----
+- **Claves API:** agrega una o más claves desde Configuración. Comprobar hace una consulta real y puede consumir cuota. La disponibilidad y los límites dependen del proveedor.
+- **Google:** importa un cliente OAuth de escritorio, habilita las APIs necesarias y autoriza la cuenta desde Conexiones.
+- **DUTIC:** pega la URL privada iCal en Conexiones. No publiques esa dirección.
+- **Modelos:** el consumo reportado es uso acumulado; no representa una cuota restante garantizada.
+- **Automatizaciones:** los avisos se guardan en una bandeja compartida y aparecen al sincronizar el cliente. No se promete entrega en segundo plano con Android cerrado.
 
-## 5. Cómo Iniciar el Proyecto
+## Privacidad y seguridad
 
-### Opción A: Inicio rápido (Windows)
-Haz doble clic en **`iniciar_agente.bat`** (o ejecútalo desde PowerShell). Esto abrirá el lanzador gráfico (`gui_launcher.py`) para gestionar el backend FastAPI y el puente de WhatsApp.
+El backend escucha en localhost por defecto. El túnel proporciona la entrada externa autenticada; las operaciones de administración sensibles siguen siendo locales. Conocer la URL no autoriza el acceso.
 
-### Opción B: Inicio manual en dos terminales
-- **Terminal 1 (Backend FastAPI + Dashboard):**
-  ```powershell
-  .\.venv\Scripts\python.exe -m agent_core.server
-  ```
-  El Dashboard estará disponible en `http://127.0.0.1:8000`.
+Los tokens de dispositivos se guardan como hashes en la PC y pueden revocarse. Las rutas de archivos se validan y los secretos se bloquean. La aplicación puede controlar la computadora: utiliza sus herramientas y confirmaciones de forma consciente.
 
-- **Terminal 2 (Puente de WhatsApp):**
-  ```powershell
-  cd whatsapp_bridge
-  npm start
-  ```
-  Escanea el **código QR** desde tu celular en **WhatsApp -> Dispositivos vinculados -> Vincular un dispositivo**.
+La configuración, bases de datos, sesiones y artefactos generados permanecen fuera de Git. El certificado de distribución Android debe custodiarse como un secreto; su coincidencia con una app instalada requiere verificación del certificado existente.
 
----
+## Pruebas
 
-## 6. Ejemplos de Uso (WhatsApp o Dashboard)
-
-- *"¿Qué tareas tengo pendientes en DUTIC esta semana y en Classroom?"*
-- *"Muéstrame mi horario de hoy y qué huecos libres tengo para estudiar."*
-- *"Agenda un bloque de estudio de Base de Datos hoy de 18:00 a 20:00."*
-- *"Descarga el PDF de la práctica de Redes de Classroom y resúmelo."*
-- *"Busca en mis carpetas cualquier PDF que mencione 'normalización'."*
-- *"Mándame una captura de pantalla de mi PC."*
-- *"¿Cuánta RAM y batería me queda? ¿Qué procesos consumen más?"*
-- *"Abre VS Code"* o *"Ejecuta `git status` en mi proyecto."*
-- *"Guarda en mi segundo cerebro que el examen parcial es el viernes a las 10:00."*
-- `/reset` para reiniciar la memoria reciente de la conversación.
-
----
-
-## 7. Uso Opcional como Servidor MCP
-
-`agent_core/mcp_server.py` expone las herramientas del agente vía **Model Context Protocol (`stdio`)**. Ejemplo de configuración para clientes compatibles:
-
-```json
-{
-  "mcpServers": {
-    "agente-unsa": {
-      "command": "C:\\ruta\\a\\Agente-UNSA\\.venv\\Scripts\\python.exe",
-      "args": ["-m", "agent_core.mcp_server"],
-      "cwd": "C:\\ruta\\a\\Agente-UNSA"
-    }
-  }
-}
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -q
+ctest --test-dir build/haslo --output-on-failure
+.\.venv\Scripts\python.exe desktop/smoke_backend.py dist/Haslo-Mobile/backend/HasloBackend.exe
+.\.venv\Scripts\python.exe desktop/smoke_mobile_tunnel.py
 ```
+
+La prueba de túnel crea una conexión real con datos temporales, verifica emparejamiento y aislamiento de administración, y la cierra al terminar. No imprime códigos ni tokens. Las pruebas automáticas no garantizan disponibilidad de servicios externos ni sustituyen la validación en dispositivos reales.
+
+## Autoría
+
+**Haslo** es la identidad de la aplicación. Los nombres de proveedores identifican servicios utilizados; no se presentan como creadores de Haslo.
