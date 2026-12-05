@@ -17,8 +17,18 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
+  signingConfigs {
+    create("release") {
+      storeFile = file("haslo-release.jks")
+      storePassword = System.getenv("HASLO_KEYSTORE_PASS") ?: "haslo2026"
+      keyAlias = "haslo"
+      keyPassword = System.getenv("HASLO_KEY_PASS") ?: "haslo2026"
+    }
+  }
+
   buildTypes {
     release {
+      signingConfig = signingConfigs.getByName("release")
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
