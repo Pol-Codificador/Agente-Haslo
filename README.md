@@ -12,7 +12,7 @@ C++20 · Qt · Python · Kotlin · Jetpack Compose
 
 ## Qué hace
 
-Haslo combina una aplicación nativa de Windows con una app Android. Ambas trabajan sobre el mismo backend y el mismo historial: no se prepara una respuesta distinta para el teléfono.
+Haslo combina una aplicación nativa de Windows con una app Android. Al vincularlas, puedes continuar los chats de tu PC desde el teléfono y ver sus respuestas, imágenes y avisos. Android también permite crear chats que se guardan solo en el teléfono y consultar Gemini directamente con una clave propia.
 
 - Chats individuales con contexto, historial, títulos automáticos e importación de contexto.
 - Proyectos que agrupan conversaciones y carpetas de trabajo.
@@ -27,6 +27,7 @@ Haslo combina una aplicación nativa de Windows con una app Android. Ambas traba
 - Google Classroom, Drive y Calendar mediante OAuth, y calendario DUTIC mediante iCal.
 - Memoria persistente, recordatorios y bandeja de avisos sincronizada.
 - Temas claro y oscuro; menús y confirmaciones nativos en escritorio.
+- Accesos a notas, recordatorios, archivos y monitores desde **Inicio**. Usa **Apagar Haslo** o la **X** para cerrar la app, el servidor y el enlace móvil.
 
 ## Arquitectura
 
@@ -34,6 +35,8 @@ Haslo combina una aplicación nativa de Windows con una app Android. Ambas traba
 flowchart LR
     PC[Haslo Windows · Qt] -->|localhost| API[Python · FastAPI]
     Android[Haslo Android · Compose] -->|HTTPS + token| Tunnel[Enlace temporal]
+    Android --> Local[(Chats locales)]
+    Android -->|Clave del teléfono| Gemini[Gemini API]
     Tunnel --> API
     API --> DB[(SQLite · chats, proyectos y avisos)]
     API --> AI[Gemini / GLM]
@@ -41,7 +44,7 @@ flowchart LR
     API --> Education[Google / DUTIC]
 ```
 
-El escritorio sigue MVC: vista Qt, controlador de intenciones y adaptador HTTP. Android separa vistas Compose, controlador y modelos de transporte/persistencia. Ambos consultan la misma base de datos; la sincronización usa espera HTTP de cambios y funciona con el túnel temporal.
+El escritorio sigue MVC con una vista Qt, un controlador y un adaptador HTTP. Android separa las vistas Compose, el controlador y los modos de conexión. Los chats de PC se guardan en el backend de Windows y se sincronizan por HTTP. Los chats locales de Android se guardan en el teléfono.
 
 | Parte | Ubicación | Tecnología |
 |---|---|---|
@@ -88,22 +91,33 @@ El código es de un solo uso y dura cinco minutos. Renovar QR invalida el códig
 
 La PC debe permanecer encendida. El enlace cambia al iniciar otro túnel. Los enlaces temporales no garantizan disponibilidad permanente. Consulta [la guía de conexión](mobile/CONEXION.md).
 
+### Chats en Android
+
+| Tipo de chat | Dónde se guarda | Qué pasa si la PC se desconecta |
+|---|---|---|
+| **En mi PC** | En Windows, con historial compartido | Puedes consultar el historial en caché. Con una clave Gemini móvil, los mensajes nuevos son temporales y se descartan al resincronizar el historial de la PC. |
+| **Solo en mi móvil** | En Android | Puedes seguir usando Gemini con Internet y tu clave. El historial pertenece al teléfono. |
+
+Agrega y verifica tu clave desde **Conectar una IA**. En modo automático, Haslo consulta los modelos disponibles para esa clave y puede probar otro si el primero falla.
+
 ## Android
 
-El proyecto utiliza `pe.edu.unsa.haslo`. La compilación release conserva la firma proporcionada por el equipo. Para actualizar una instalación deben coincidir el identificador y el certificado, y utilizarse un versionCode adecuado.
+La versión actual es **1.0.3** (`versionCode 4`) y el identificador es `pe.edu.unsa.haslo`. Una actualización requiere el mismo identificador y certificado de firma. El [certificado público de distribución](mobile/haslo-release-cert.pem) permite comprobar esa firma.
 
 Las pruebas de código no generan un APK:
 
 ```powershell
 cd mobile
-.\gradlew.bat testDebugUnitTest validateSigningRelease
+.\gradlew.bat :app:testDebugUnitTest :app:lintDebug
 ```
 
-Genera un APK únicamente cuando se decida distribuir una versión:
+Para generar el APK firmado, coloca el archivo privado del equipo en `mobile/app/haslo-release.jks` y configura `HASLO_KEYSTORE_PASS` y `HASLO_KEY_PASS` en tu entorno. Desde `mobile/` ejecuta:
 
 ```powershell
-.\gradlew.bat assembleRelease
+.\gradlew.bat :app:assembleRelease
 ```
+
+El APK se genera en `mobile/app/build/outputs/apk/release/app-release.apk`. Consulta [la guía de compilación de Android](mobile/README.md).
 
 La cámara, el teclado y la instalación deben verificarse también en un teléfono físico. Las credenciales del teléfono se cifran mediante Android Keystore; las imágenes del visor se mantienen en memoria.
 
@@ -121,7 +135,7 @@ El backend escucha en localhost por defecto. El túnel proporciona la entrada ex
 
 Los tokens de dispositivos se guardan como hashes en la PC y pueden revocarse. Las rutas de archivos se validan y los secretos se bloquean. La aplicación puede controlar la computadora: utiliza sus herramientas y confirmaciones de forma consciente.
 
-La configuración, bases de datos, sesiones y artefactos generados permanecen fuera de Git. El certificado de distribución Android debe custodiarse como un secreto; su coincidencia con una app instalada requiere verificación del certificado existente.
+La configuración personal, las bases de datos, las sesiones, la clave privada de firma y los archivos compilados permanecen fuera de Git. El repositorio incluye el certificado público de Android.
 
 ## Pruebas
 
