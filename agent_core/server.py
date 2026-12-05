@@ -30,6 +30,8 @@ import psutil
 from fastapi import FastAPI, HTTPException
 from fastapi import Depends
 from agent_core.admin import require_local
+from agent_core.mobile_auth import app_access_guard, router as mobile_auth_router
+from agent_core.mobile_files import router as mobile_files_router
 from agent_core.memory_vault import get_model_usage
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
@@ -76,7 +78,7 @@ CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
 
 app = FastAPI(
-    dependencies=[Depends(require_local)],
+    dependencies=[Depends(app_access_guard)],
     title="Haslo",
     version="2.0.0",
     description="Backend local FastAPI potenciado por Google Gemini, WhatsApp y Panel de Haslo.",
@@ -89,6 +91,8 @@ from agent_core.chats import router as chats_router, begin_turn, end_turn
 app.include_router(chats_router)
 from agent_core.provider_keys import router as keys_router, apply_catalog
 app.include_router(keys_router)
+app.include_router(mobile_auth_router)
+app.include_router(mobile_files_router)
 apply_catalog()
 
 
@@ -917,7 +921,7 @@ def disconnect_whatsapp(payload: WhatsAppDisconnectRequest):
         return {"disconnected": True, "revoked": revoked, "generating_qr": payload.generate_qr}
 
 
-@app.post("/system/shutdown")
+@app.post("/system/shutdown", dependencies=[Depends(require_local)])
 def system_shutdown() -> dict[str, str]:
     """Detiene los puentes y apaga el servidor FastAPI."""
     agent.log_event("system", "Apagado total solicitado", "Cerrando puente y servidor", status="warn")
@@ -966,7 +970,7 @@ def prepare_managed_chat(managed_chat: str, message: str) -> str:
 @app.post("/chat", response_model=AgentResponse)
 def chat_endpoint(payload: ChatRequest) -> AgentResponse | JSONResponse:
     """Procesa un mensaje de texto enviado desde WhatsApp o Dashboard PC."""
-    managed_chat = payload.chat_id if payload.source == "dashboard" else None
+    managed_chat = payload.chat_id if payload.source in ("dashboard", "mobile") else None
     original_sender = payload.sender
     if payload.source in ("whatsapp", "telegram"):
         from agent_core.chats import whatsapp_chat_command
@@ -1101,6 +1105,6 @@ def reset_endpoint(payload: ResetRequest) -> dict[str, str]:
 if __name__ == "__main__":
     import uvicorn
 
-    host = get_env("AGENT_HOST", "127.0.0.1") or "127.0.0.1"
+    host = get_env("HASLO_BIND_HOST", "") or get_env("AGENT_HOST", "127.0.0.1") or "127.0.0.1"
     port = int(get_env("AGENT_PORT", "8000") or "8000")
     uvicorn.run("agent_core.server:app", host=host, port=port, reload=False)

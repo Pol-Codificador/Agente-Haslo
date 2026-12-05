@@ -9,7 +9,8 @@ if __name__ == "__main__":
         import runpy
         runpy.run_path(sys.argv[1], run_name="__main__")
     else:
-        os.environ["AGENT_HOST"] = "127.0.0.1"
+        bind_host = os.environ.get("HASLO_BIND_HOST", "127.0.0.1").strip() or "127.0.0.1"
+        os.environ["AGENT_HOST"] = bind_host
         port = int(os.environ.get("HASLO_BACKEND_PORT", "8000"))
         os.environ["AGENT_PORT"] = str(port)
         root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
@@ -22,4 +23,4 @@ if __name__ == "__main__":
             sys.stdout = sys.stderr = log
         import uvicorn
         from agent_core.server import app
-        uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+        uvicorn.run(app, host=bind_host, port=port, log_level="warning")

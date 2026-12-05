@@ -10,11 +10,11 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from agent_core.admin import require_local
+from agent_core.mobile_auth import require_local_or_mobile
 from agent_core.memory_vault import _get_connection
 from agent_core.config import BASE_DIR
 
-router = APIRouter(prefix="/api/chats", dependencies=[Depends(require_local)])
+router = APIRouter(prefix="/api/chats", dependencies=[Depends(require_local_or_mobile)])
 _lock = threading.Lock()
 _busy: set[str] = set()
 _project_targets: dict[str, str] = {}
