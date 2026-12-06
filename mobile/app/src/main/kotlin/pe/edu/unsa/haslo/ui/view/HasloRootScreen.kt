@@ -238,6 +238,11 @@ fun HasloRootScreen(
                             },
                             onCancelAlert = { onCommand(HasloCommand.CancelAutomation(it)) },
                             onActivateWorkspaceMode = { onCommand(HasloCommand.ActivateWorkspaceMode(it)) },
+                            onTriggerRoutine = { onCommand(HasloCommand.TriggerAcademicRoutine) },
+                            onPrepareWorkspace = { onCommand(HasloCommand.PreparePcWorkspace(it)) },
+                            taskPlan = state.taskPlan,
+                            onViewPlan = { onCommand(HasloCommand.ViewTaskPlan(it)) },
+                            onDismissPlan = { onCommand(HasloCommand.CloseTaskPlan) },
                         )
 
                         AppSection.FILES -> FilesExplorerView(

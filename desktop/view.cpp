@@ -2,6 +2,7 @@
 #include "chat_markdown.h"
 #include <QJsonDocument>
 #include <QScrollBar>
+#include <QTextBrowser>
 
 namespace {
 QPixmap lineIcon(const QString& requested,const QColor& color=QColor("#0865ed")){
@@ -237,9 +238,50 @@ void MainView::setNotes(const QJsonArray& rows){
     auto* d=new QDialog(this);notesDialog=d;d->setAttribute(Qt::WA_DeleteOnClose);d->setWindowTitle("Memoria");d->resize(850,500);auto* l=new QVBoxLayout(d);QTableWidget* table=nullptr;l->addWidget(dataPage("Segundo Cerebro",table,{"Tema","Contenido","Etiquetas"}));populate(table,rows,{"topic","content","tags"});
     auto* add=button("Guardar nota");l->addWidget(add);connect(add,&QPushButton::clicked,this,[this]{emit intent("notes.add",{});});auto* remove=button("Eliminar seleccionada");l->addWidget(remove);connect(remove,&QPushButton::clicked,this,[this,table]{if(table->currentRow()>=0)emit intent("notes.delete",table->item(table->currentRow(),0)->data(Qt::UserRole).toJsonObject());});d->open();
 }
-void MainView::setAlerts(const QJsonArray& rows){
+void MainView::setAlerts(const QJsonArray& rows,bool routineEnabled){
     if(alertsDialog)alertsDialog->close();
-    auto* d=new QDialog(this);alertsDialog=d;d->setAttribute(Qt::WA_DeleteOnClose);d->setWindowTitle("Automatizaciones");d->resize(850,500);auto* l=new QVBoxLayout(d);QTableWidget* table=nullptr;l->addWidget(dataPage("Vigilantes y recordatorios",table,{"Tipo","Detalle","Estado"}));populate(table,rows,{"condition_type","detail","status"});auto* add=button("Crear automatización");l->addWidget(add);connect(add,&QPushButton::clicked,this,[this]{emit intent("alerts.add",{});});auto* remove=button("Cancelar seleccionada");l->addWidget(remove);connect(remove,&QPushButton::clicked,this,[this,table]{if(table->currentRow()>=0)emit intent("alerts.delete",table->item(table->currentRow(),0)->data(Qt::UserRole).toJsonObject());});d->open();
+    auto* d=new QDialog(this);alertsDialog=d;d->setAttribute(Qt::WA_DeleteOnClose);d->setWindowTitle("Automatizaciones");d->resize(880,540);auto* l=new QVBoxLayout(d);
+    auto* routineBar=new QHBoxLayout;routineBar->setSpacing(10);
+    auto* runPilot=button("Ejecutar piloto académico");runPilot->setObjectName("primary");routineBar->addWidget(runPilot);
+    connect(runPilot,&QPushButton::clicked,this,[this]{emit intent("routines.run",{});});
+    auto* toggleAuto=button(routineEnabled?"Revisión automática: Activada":"Revisión automática: Pausada");toggleAuto->setObjectName("quiet");routineBar->addWidget(toggleAuto);
+    connect(toggleAuto,&QPushButton::clicked,this,[this,routineEnabled]{emit intent("routines.toggle",{{"enabled",!routineEnabled}});});
+    auto* openWs=button("Abrir espacio de trabajo");openWs->setObjectName("quiet");openWs->setEnabled(false);routineBar->addWidget(openWs);
+    auto* viewPlan=button("Ver plan");viewPlan->setObjectName("quiet");viewPlan->setEnabled(false);routineBar->addWidget(viewPlan);
+    routineBar->addStretch();l->addLayout(routineBar);
+    QTableWidget* table=nullptr;l->addWidget(dataPage("Vigilantes y recordatorios",table,{"Tipo","Detalle","Estado"}));populate(table,rows,{"condition_type","detail","status"});
+    auto selectedTaskId=[table]()->int{
+        if(!table||table->currentRow()<0)return 0;
+        const auto row=table->item(table->currentRow(),0)->data(Qt::UserRole).toJsonObject();
+        return row["metadata"].toObject()["task_id"].toInt();
+    };
+    connect(table,&QTableWidget::currentCellChanged,this,[openWs,viewPlan,selectedTaskId](int,int,int,int){const bool hasTask=selectedTaskId()>0;openWs->setEnabled(hasTask);viewPlan->setEnabled(hasTask);});
+    connect(openWs,&QPushButton::clicked,this,[this,selectedTaskId]{const int tid=selectedTaskId();if(tid>0)emit intent("routines.prepare",{{"task_id",tid}});});
+    connect(viewPlan,&QPushButton::clicked,this,[this,selectedTaskId]{const int tid=selectedTaskId();if(tid>0)emit intent("routines.plan",{{"task_id",tid}});});
+    auto* add=button("Crear automatización");l->addWidget(add);connect(add,&QPushButton::clicked,this,[this]{emit intent("alerts.add",{});});auto* remove=button("Cancelar seleccionada");l->addWidget(remove);connect(remove,&QPushButton::clicked,this,[this,table]{if(table->currentRow()>=0)emit intent("alerts.delete",table->item(table->currentRow(),0)->data(Qt::UserRole).toJsonObject());});d->open();
+}
+void MainView::showTaskPlan(const QJsonObject& data){
+    auto* d=new QDialog(this);d->setAttribute(Qt::WA_DeleteOnClose);d->setWindowTitle("Plan de acción");d->resize(780,600);
+    auto* l=new QVBoxLayout(d);l->setSpacing(12);
+    auto* header=new QLabel(data["title"].toString("Plan de acción"));header->setObjectName("subheading");header->setWordWrap(true);l->addWidget(header);
+    const QString metaText=data["course"].toString()+"  ·  Entrega: "+data["due_at"].toString("Sin fecha");
+    auto* meta=new QLabel(metaText);meta->setObjectName("muted");meta->setWordWrap(true);l->addWidget(meta);
+    const auto files=data["files"].toArray();
+    if(!files.isEmpty()){
+        QStringList names;for(const auto& f:files)names<<QFileInfo(f.toString()).fileName();
+        auto* filesLabel=new QLabel("Archivos: "+names.join(", "));filesLabel->setObjectName("caption");filesLabel->setWordWrap(true);l->addWidget(filesLabel);
+    }
+    auto* viewer=new QTextBrowser;viewer->setReadOnly(true);viewer->setOpenExternalLinks(true);
+    viewer->setMarkdown(data["plan_markdown"].toString());l->addWidget(viewer,1);
+    auto* actions=new QHBoxLayout;actions->addStretch();
+    const int taskId=data["task_id"].toInt();
+    if(taskId>0){
+        auto* openFolder=button("Abrir carpeta");openFolder->setObjectName("primary");actions->addWidget(openFolder);
+        connect(openFolder,&QPushButton::clicked,this,[this,taskId]{emit intent("routines.prepare",{{"task_id",taskId}});});
+    }
+    auto* closeBtn=button("Cerrar");closeBtn->setObjectName("quiet");actions->addWidget(closeBtn);
+    connect(closeBtn,&QPushButton::clicked,d,&QDialog::accept);
+    l->addLayout(actions);d->open();
 }
 void MainView::setFiles(const QJsonArray& rows){
     auto* d=new QDialog(this);d->setAttribute(Qt::WA_DeleteOnClose);d->setWindowTitle("Archivos generados");d->resize(900,550);auto* l=new QVBoxLayout(d);QTableWidget* table=nullptr;l->addWidget(dataPage("Tus archivos",table,{"Nombre","Formato","Carpeta"}));populate(table,rows,{"name","ext","folder"});auto* open=button("Descargar archivo");l->addWidget(open);connect(open,&QPushButton::clicked,this,[this,table]{if(table->currentRow()>=0)emit intent("files.open",table->item(table->currentRow(),0)->data(Qt::UserRole).toJsonObject());});d->open();

@@ -28,6 +28,7 @@ import pe.edu.unsa.haslo.domain.ChatReply
 import pe.edu.unsa.haslo.domain.ChatSummary
 import pe.edu.unsa.haslo.domain.ConnectionMode
 import pe.edu.unsa.haslo.domain.MonitorPreview
+import pe.edu.unsa.haslo.domain.TaskPlanDetail
 import pe.edu.unsa.haslo.domain.PairedSession
 import pe.edu.unsa.haslo.domain.PcTelemetry
 import pe.edu.unsa.haslo.domain.ProjectItem
@@ -241,6 +242,11 @@ class RemotePcBackendStrategy(
         val root = json.parseToJsonElement(executeJson(req)).jsonObject
         return root["alerts"]?.jsonArray.orEmpty().map { element ->
             val o = element.jsonObject
+            val meta = o["metadata"] as? JsonObject
+            val parsedTaskId = meta?.int("task_id")?.takeIf { it > 0 }
+            val workspaceDir = meta?.str("workspace_dir")?.ifBlank { null }
+            val planPath = meta?.str("plan_path")?.ifBlank { null }
+            val fileCount = (meta?.get("files") as? JsonArray)?.size ?: 0
             AutomationAlert(
                 id = o.int("id"),
                 conditionType = o.str("condition_type"),
@@ -248,6 +254,10 @@ class RemotePcBackendStrategy(
                 message = o.str("message"),
                 status = o.str("status").ifBlank { "active" },
                 detail = o.str("detail"),
+                taskId = parsedTaskId,
+                workspaceDir = workspaceDir,
+                planPath = planPath,
+                fileCount = fileCount,
             )
         }
     }
@@ -275,6 +285,34 @@ class RemotePcBackendStrategy(
         val req = requestBuilder("/api/alerts/$alertId").delete().build()
         executeJson(req)
         return true
+    }
+
+    override suspend fun triggerAcademicRoutine(): String {
+        val req = requestBuilder("/api/routines/run").post("{}".toRequestBody(jsonMedia)).build()
+        val root = json.parseToJsonElement(executeJson(req)).jsonObject
+        val resultObj = root["result"]?.jsonObject
+        return resultObj?.str("summary")?.ifBlank { null } ?: "Piloto académico ejecutado."
+    }
+
+    override suspend fun preparePcWorkspace(taskId: Int): String {
+        val payload = buildJsonObject { put("task_id", taskId) }.toString()
+        val req = requestBuilder("/api/routines/prepare-workspace").post(payload.toRequestBody(jsonMedia)).build()
+        val root = json.parseToJsonElement(executeJson(req)).jsonObject
+        return root.str("workspace_dir").ifBlank { "Espacio de trabajo abierto en tu PC." }
+    }
+
+    override suspend fun fetchTaskPlan(taskId: Int): TaskPlanDetail {
+        val req = requestBuilder("/api/routines/tasks/$taskId/plan").get().build()
+        val root = json.parseToJsonElement(executeJson(req)).jsonObject
+        return TaskPlanDetail(
+            taskId = root.int("task_id").takeIf { it > 0 } ?: taskId,
+            course = root.str("course"),
+            title = root.str("title"),
+            dueAt = root.str("due_at"),
+            workspaceDir = root.str("workspace_dir"),
+            files = root["files"]?.jsonArray.orEmpty().mapNotNull { it.jsonPrimitive.contentOrNull },
+            planMarkdown = root.str("plan_markdown"),
+        )
     }
 
     override suspend fun fetchTelemetry(): PcTelemetry {

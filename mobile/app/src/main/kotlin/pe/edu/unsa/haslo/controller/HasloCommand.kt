@@ -19,6 +19,10 @@ sealed interface HasloCommand {
     data class SendPrompt(val text: String) : HasloCommand
     data class CreateAutomation(val conditionType: String, val targetValue: String, val message: String) : HasloCommand
     data class CancelAutomation(val alertId: Int) : HasloCommand
+    data object TriggerAcademicRoutine : HasloCommand
+    data class PreparePcWorkspace(val taskId: Int) : HasloCommand
+    data class ViewTaskPlan(val taskId: Int) : HasloCommand
+    data object CloseTaskPlan : HasloCommand
     data class ActivateWorkspaceMode(val modeName: String) : HasloCommand
     data object LoadFileRoots : HasloCommand
     data class OpenDirectory(val path: String) : HasloCommand

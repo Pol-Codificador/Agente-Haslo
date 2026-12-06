@@ -12,6 +12,7 @@ import pe.edu.unsa.haslo.domain.PcTelemetry
 import pe.edu.unsa.haslo.domain.ProjectItem
 import pe.edu.unsa.haslo.domain.RemoteDirectoryListing
 import pe.edu.unsa.haslo.domain.RemoteFileRoot
+import pe.edu.unsa.haslo.domain.TaskPlanDetail
 import pe.edu.unsa.haslo.domain.ToolCapability
 import java.io.File
 
@@ -37,6 +38,9 @@ interface HasloBackendPort {
     suspend fun fetchAlerts(): List<AutomationAlert>
     suspend fun createAlert(conditionType: String, targetValue: String, message: String): AutomationAlert
     suspend fun cancelAlert(alertId: Int): Boolean
+    suspend fun triggerAcademicRoutine(): String = error("Conecta tu laptop para revisar tareas.")
+    suspend fun preparePcWorkspace(taskId: Int): String = error("Conecta tu laptop para abrir el espacio de trabajo.")
+    suspend fun fetchTaskPlan(taskId: Int): TaskPlanDetail = error("Conecta tu laptop para ver el plan.")
     suspend fun fetchTelemetry(): PcTelemetry
     suspend fun captureMonitor(): MonitorPreview
     suspend fun fetchFileRoots(): List<RemoteFileRoot>
@@ -119,6 +123,15 @@ class AuditedBackendDecorator(
 
     override suspend fun cancelAlert(alertId: Int): Boolean =
         measure("alerts.cancel") { delegate.cancelAlert(alertId) }
+
+    override suspend fun triggerAcademicRoutine(): String =
+        measure("routines.run") { delegate.triggerAcademicRoutine() }
+
+    override suspend fun preparePcWorkspace(taskId: Int): String =
+        measure("routines.prepare") { delegate.preparePcWorkspace(taskId) }
+
+    override suspend fun fetchTaskPlan(taskId: Int): TaskPlanDetail =
+        measure("routines.plan") { delegate.fetchTaskPlan(taskId) }
 
     override suspend fun fetchTelemetry(): PcTelemetry =
         measure("pc.telemetry") { delegate.fetchTelemetry() }

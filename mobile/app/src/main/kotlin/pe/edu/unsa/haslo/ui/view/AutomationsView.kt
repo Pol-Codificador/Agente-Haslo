@@ -16,21 +16,27 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import pe.edu.unsa.haslo.domain.AutomationAlert
 import pe.edu.unsa.haslo.domain.ConnectionMode
+import pe.edu.unsa.haslo.domain.TaskPlanDetail
 import pe.edu.unsa.haslo.ui.theme.LocalHasloColors
 import pe.edu.unsa.haslo.ui.theme.StatusDanger
 
@@ -56,6 +63,11 @@ fun AutomationsView(
     onCreateAlert: (conditionType: String, targetValue: String, message: String) -> Unit,
     onCancelAlert: (Int) -> Unit,
     onActivateWorkspaceMode: (String) -> Unit,
+    onTriggerRoutine: () -> Unit = {},
+    onPrepareWorkspace: (Int) -> Unit = {},
+    taskPlan: TaskPlanDetail? = null,
+    onViewPlan: (Int) -> Unit = {},
+    onDismissPlan: () -> Unit = {},
 ) {
     val colors = LocalHasloColors.current
     val modes = remember { listOf("Estudio", "Universidad", "Concentración", "Cine") }
@@ -81,11 +93,26 @@ fun AutomationsView(
     ) {
         item {
             Column {
-                Text(
-                    text = "Modos de trabajo en la laptop",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.textPrimary,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Modos de trabajo en la laptop",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary,
+                    )
+                    if (connectionMode == ConnectionMode.PC_ONLINE) {
+                        OutlinedButton(
+                            onClick = onTriggerRoutine,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text("Revisar tareas ahora", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(modes) { mode ->
@@ -234,6 +261,40 @@ fun AutomationsView(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.textMuted,
                             )
+                            val taskId = alert.taskId
+                            if (taskId != null) {
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = colors.glowColor.copy(alpha = 0.14f),
+                                    ) {
+                                        Text(
+                                            text = if (alert.fileCount > 0) "Plan + ${alert.fileCount} archivo(s)" else "Plan listo",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.glowColor,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                    if (connectionMode == ConnectionMode.PC_ONLINE) {
+                                        TextButton(
+                                            onClick = { onViewPlan(taskId) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        ) {
+                                            Text("Ver plan", style = MaterialTheme.typography.labelLarge)
+                                        }
+                                        TextButton(
+                                            onClick = { onPrepareWorkspace(taskId) },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                        ) {
+                                            Text("Preparar PC", style = MaterialTheme.typography.labelLarge)
+                                        }
+                                    }
+                                }
+                            }
                         }
                         IconButton(onClick = { onCancelAlert(alert.id) }) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = "Cancelar", tint = StatusDanger)
@@ -242,5 +303,63 @@ fun AutomationsView(
                 }
             }
         }
+    }
+
+    if (taskPlan != null) {
+        AlertDialog(
+            onDismissRequest = onDismissPlan,
+            title = {
+                Column {
+                    Text(
+                        text = taskPlan.title.ifBlank { "Plan de acción" },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary,
+                    )
+                    if (taskPlan.course.isNotBlank() || taskPlan.dueAt.isNotBlank()) {
+                        Text(
+                            text = "${taskPlan.course} · ${taskPlan.dueAt.ifBlank { "Sin fecha" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textMuted,
+                        )
+                    }
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (taskPlan.files.isNotEmpty()) {
+                        Text(
+                            text = "Archivos: ${taskPlan.files.joinToString { it.substringAfterLast('\\').substringAfterLast('/') }}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.glowColor,
+                        )
+                    }
+                    ChatMarkdown(
+                        text = taskPlan.planMarkdown.ifBlank { "Plan sin contenido." },
+                    )
+                }
+            },
+            confirmButton = {
+                if (connectionMode == ConnectionMode.PC_ONLINE) {
+                    TextButton(
+                        onClick = {
+                            onDismissPlan()
+                            onPrepareWorkspace(taskPlan.taskId)
+                        },
+                    ) {
+                        Text("Preparar PC")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissPlan) {
+                    Text("Cerrar")
+                }
+            },
+        )
     }
 }

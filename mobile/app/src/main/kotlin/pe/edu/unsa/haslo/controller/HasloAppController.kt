@@ -25,6 +25,7 @@ import pe.edu.unsa.haslo.domain.PcTelemetry
 import pe.edu.unsa.haslo.domain.ProjectItem
 import pe.edu.unsa.haslo.domain.RemoteDirectoryListing
 import pe.edu.unsa.haslo.domain.RemoteFileRoot
+import pe.edu.unsa.haslo.domain.TaskPlanDetail
 import pe.edu.unsa.haslo.domain.ToolCapability
 import pe.edu.unsa.haslo.model.HasloBackendFactory
 import pe.edu.unsa.haslo.model.HasloBackendPort
@@ -54,6 +55,7 @@ data class HasloUiState(
     val isSyncing: Boolean = false,
     val tools: List<ToolCapability> = emptyList(),
     val alerts: List<AutomationAlert> = emptyList(),
+    val taskPlan: TaskPlanDetail? = null,
     val telemetry: PcTelemetry = PcTelemetry(),
     val monitorPreview: MonitorPreview? = null,
     val fileRoots: List<RemoteFileRoot> = emptyList(),
@@ -139,6 +141,10 @@ class HasloAppController(
             is HasloCommand.SendPrompt -> scope.launch { sendPrompt(command.text) }
             is HasloCommand.CreateAutomation -> scope.launch { createAutomation(command) }
             is HasloCommand.CancelAutomation -> scope.launch { cancelAutomation(command.alertId) }
+            is HasloCommand.TriggerAcademicRoutine -> scope.launch { triggerAcademicRoutine() }
+            is HasloCommand.PreparePcWorkspace -> scope.launch { preparePcWorkspace(command.taskId) }
+            is HasloCommand.ViewTaskPlan -> scope.launch { viewTaskPlan(command.taskId) }
+            is HasloCommand.CloseTaskPlan -> _uiState.update { it.copy(taskPlan = null) }
             is HasloCommand.ActivateWorkspaceMode -> scope.launch {
                 _uiState.update { it.copy(section = AppSection.CHAT) }
                 sendPrompt("Activa el modo de trabajo ${command.modeName} en mi laptop.")
@@ -425,6 +431,39 @@ class HasloAppController(
                 state.copy(alerts = state.alerts.filterNot { it.id == alertId })
             }
         }
+    }
+
+    private suspend fun triggerAcademicRoutine() {
+        _uiState.update { it.copy(isSyncing = true) }
+        runCatching { selectActiveStrategy().triggerAcademicRoutine() }
+            .onSuccess { summary ->
+                val alerts = runCatching { selectActiveStrategy().fetchAlerts() }.getOrDefault(_uiState.value.alerts)
+                _uiState.update { it.copy(isSyncing = false, alerts = alerts, statusBanner = summary) }
+            }
+            .onFailure { err ->
+                _uiState.update { it.copy(isSyncing = false, statusBanner = err.message ?: "No se pudo revisar tareas.") }
+            }
+    }
+
+    private suspend fun preparePcWorkspace(taskId: Int) {
+        runCatching { selectActiveStrategy().preparePcWorkspace(taskId) }
+            .onSuccess { dir ->
+                _uiState.update { it.copy(statusBanner = "Carpeta y plan abiertos en tu PC: $dir") }
+            }
+            .onFailure { err ->
+                _uiState.update { it.copy(statusBanner = err.message ?: "No se pudo preparar la PC.") }
+            }
+    }
+
+    private suspend fun viewTaskPlan(taskId: Int) {
+        _uiState.update { it.copy(isSyncing = true) }
+        runCatching { selectActiveStrategy().fetchTaskPlan(taskId) }
+            .onSuccess { detail ->
+                _uiState.update { it.copy(isSyncing = false, taskPlan = detail) }
+            }
+            .onFailure { err ->
+                _uiState.update { it.copy(isSyncing = false, statusBanner = err.message ?: "No se pudo cargar el plan.") }
+            }
     }
 
     private suspend fun refreshTelemetry() {

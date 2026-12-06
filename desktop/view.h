@@ -72,7 +72,8 @@ public:
     void saveFile(const QString& name,std::function<void(QString)> selected);
     void setKeys(const QJsonArray& rows);
     void setNotes(const QJsonArray& rows);
-    void setAlerts(const QJsonArray& rows);
+    void setAlerts(const QJsonArray& rows,bool routineEnabled=false);
+    void showTaskPlan(const QJsonObject& data);
     void setFiles(const QJsonArray& rows);
     void showAttachments(const QJsonObject& response);
     void showUsage(const QJsonObject& data);

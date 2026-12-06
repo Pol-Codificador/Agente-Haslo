@@ -67,6 +67,7 @@ from agent_core.tools import (
     take_screenshot,
 )
 from agent_core.watchdog import watchdog_manager
+from agent_core.automations import routine_engine
 
 # Cebar lectura inicial de CPU para consultas instantáneas no bloqueantes en /api/status
 psutil.cpu_percent(interval=None)
@@ -150,6 +151,19 @@ def _on_server_startup() -> None:
         cleanup_old_temp_media(max_age_sec=86400)
     except Exception:
         pass
+    try:
+        routine_engine.start()
+    except Exception:
+        pass
+
+
+@app.on_event("shutdown")
+def _on_server_shutdown() -> None:
+    """Detiene el motor de rutinas proactivas al apagar el servidor."""
+    try:
+        routine_engine.stop()
+    except Exception:
+        pass
 
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1)
@@ -192,6 +206,21 @@ class AlertCreateRequest(BaseModel):
     condition_type: str = Field(..., min_length=1)
     target_value: str = Field(default="")
     message: str = Field(default="")
+
+
+class RoutineConfigRequest(BaseModel):
+    enabled: bool | None = None
+    interval_minutes: int | None = Field(default=None, ge=5, le=1440)
+    days_ahead: int | None = Field(default=None, ge=1, le=30)
+
+
+class RoutineRunRequest(BaseModel):
+    force_demo_sample: bool = False
+
+
+class RoutinePrepareWorkspaceRequest(BaseModel):
+    task_id: int | None = None
+    workspace_dir: str = Field(default="")
 
 
 
@@ -418,8 +447,81 @@ def list_alerts_endpoint(limit: int = 25) -> dict[str, Any]:
     alerts = watchdog_manager.list_alerts(limit=limit)
     from agent_core.notifications import list_notifications
     notices = list_notifications()["notifications"]
-    alerts += [{"id": -row["id"], "condition_type": "aviso", "message": row["message"], "status": "delivered", "detail": row["created_at"], "attachments": row["attachments"]} for row in notices[:max(0, min(limit, 50))]]
+    for row in notices[:max(0, min(limit, 50))]:
+        item: dict[str, Any] = {
+            "id": -row["id"],
+            "condition_type": "aviso",
+            "message": row["message"],
+            "status": "delivered",
+            "detail": row["created_at"],
+            "attachments": row["attachments"],
+        }
+        if row.get("metadata"):
+            item["metadata"] = row["metadata"]
+        alerts.append(item)
     return {"status": "ok", "count": len(alerts), "alerts": alerts}
+
+
+@app.get("/api/routines/status")
+def routines_status_endpoint() -> dict[str, Any]:
+    """Devuelve configuración, estado del daemon, última corrida y tareas preparadas."""
+    return {"status": "ok", **routine_engine.get_status()}
+
+
+@app.post("/api/routines/config")
+def routines_config_endpoint(payload: RoutineConfigRequest) -> dict[str, Any]:
+    """Actualiza activación, intervalo y ventana de días del motor proactivo."""
+    cfg = routine_engine.update_config(
+        enabled=payload.enabled,
+        interval_minutes=payload.interval_minutes,
+        days_ahead=payload.days_ahead,
+    )
+    return {"status": "ok", "config": cfg}
+
+
+@app.post("/api/routines/run")
+def routines_run_endpoint(payload: RoutineRunRequest | None = None) -> dict[str, Any]:
+    """Ejecuta una corrida inmediata del Piloto Académico Automático."""
+    force_demo = bool(payload.force_demo_sample) if payload is not None else False
+    result = routine_engine.run_now(force_demo_sample=force_demo)
+    return {"status": "ok", "result": result.to_dict()}
+
+
+@app.post("/api/routines/prepare-workspace")
+def routines_prepare_workspace_endpoint(payload: RoutinePrepareWorkspaceRequest) -> dict[str, Any]:
+    """Valida una tarea registrada en `processed_tasks` y abre su carpeta y plan en la PC."""
+    if payload.task_id is None and not payload.workspace_dir.strip():
+        raise HTTPException(status_code=400, detail="Debes indicar task_id o workspace_dir.")
+    try:
+        opened = routine_engine.prepare_workspace(
+            task_id=payload.task_id,
+            workspace_dir=payload.workspace_dir,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"status": "ok", **opened}
+
+
+@app.get("/api/routines/tasks/{task_id}/plan")
+def routines_task_plan_endpoint(task_id: int) -> dict[str, Any]:
+    """Devuelve el Markdown del plan de acción y archivos de una tarea preparada."""
+    try:
+        plan_data = routine_engine.get_task_plan(task_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"status": "ok", **plan_data}
 
 
 @app.post("/api/alerts/create")

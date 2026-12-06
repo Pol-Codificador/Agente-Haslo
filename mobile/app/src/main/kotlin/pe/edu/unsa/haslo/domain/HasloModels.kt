@@ -111,6 +111,20 @@ data class AutomationAlert(
     val message: String = "",
     val status: String = "active",
     val detail: String = "",
+    val taskId: Int? = null,
+    val workspaceDir: String? = null,
+    val planPath: String? = null,
+    val fileCount: Int = 0,
+)
+
+data class TaskPlanDetail(
+    val taskId: Int,
+    val course: String = "",
+    val title: String = "",
+    val dueAt: String = "",
+    val workspaceDir: String = "",
+    val files: List<String> = emptyList(),
+    val planMarkdown: String = "",
 )
 
 @Serializable
