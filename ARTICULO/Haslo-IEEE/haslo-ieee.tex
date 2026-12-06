@@ -1,0 +1,170 @@
+\documentclass[conference,letterpaper]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{cite}
+\usepackage{url}
+\renewcommand{\abstractname}{Resumen}
+\renewcommand{\IEEEkeywordsname}{Palabras clave}
+\renewcommand{\refname}{Referencias}
+\renewcommand{\tablename}{TABLA}
+
+\title{Haslo: asistente académico multidispositivo para Windows y Android}
+\author{\IEEEauthorblockN{Deivick Paul Eddi Chavez Cuno y Marco Antonio Suarez Huamani}
+\IEEEauthorblockA{Facultad de Ingeniería de Producción y Servicios\\
+Universidad Nacional de San Agustín de Arequipa\\
+Arequipa, Perú\\
+dchavezcu@unsa.edu.pe, msuarez@unsa.edu.pe}
+\thanks{Trabajo del curso Tecnología de Objetos. Docente: Mg. Diego Alonso Iquira Becerra.}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Haslo es un asistente académico con clientes para Windows y Android. Un teléfono vinculado puede continuar conversaciones del escritorio, explorar carpetas permitidas de la PC y consultar apuntes y vencimientos. Android también conserva apuntes propios, programa avisos desde el sistema operativo y puede consultar Gemini con una clave configurada en el teléfono. El diseño distingue las funciones que requieren acceso a la computadora de las que pueden ejecutarse desde Android. La evaluación del código asociado a Android 1.0.5 registró 64 pruebas del backend y 13 pruebas unitarias de Android aprobadas, junto con la suite de Qt. La evidencia cubre las operaciones de archivos, el aislamiento de rutas, el filtrado diario y la selección del proveedor de IA en condiciones controladas.
+\end{abstract}
+
+\begin{IEEEkeywords}
+acceso remoto a archivos, aplicaciones multidispositivo, persistencia local, recordatorios académicos, diseño orientado a objetos
+\end{IEEEkeywords}
+
+\section{Introducción}
+En una jornada universitaria, consultar un aula virtual, registrar una idea y recibir el aviso de una entrega son acciones que pueden repartirse entre la computadora y el teléfono. Yuan et al.~\cite{yuan2022} observaron que las personas distribuyen y trasladan tareas entre dispositivos, y que esa fragmentación plantea problemas de continuidad. En Haslo, el caso que guía el diseño es concreto: poder anotar algo en el teléfono aunque la computadora esté apagada, y seguir consultando lo que ya se recibió desde Windows.
+
+El objetivo es distinguir qué funciones académicas puede ejecutar el teléfono y cuáles requieren la PC. Un estudiante puede consultar desde el móvil un documento del Escritorio, o registrar una tarea y programar su aviso aunque la PC esté apagada.
+
+\section{Trabajos relacionados}
+Yuan et al.~\cite{yuan2022} documentaron patrones de trabajo entre varios dispositivos, entre ellos la migración de actividades. Dearman y Pierce~\cite{dearman2008} identificaron que vincular una actividad a un equipo concreto genera dificultades cuando los usuarios reparten su trabajo entre varios dispositivos. Ambos trabajos ayudan a explicar el caso de un archivo guardado en la PC que se necesita desde el teléfono. Haslo aborda ese caso mediante acceso remoto a carpetas autorizadas y ofrece, además, una copia persistente de los apuntes de escritorio ya recibidos.
+
+Kleppmann et al.~\cite{kleppmann2019} proponen sistemas que conservan el acceso a los datos cuando falla la conexión, con énfasis en el control que mantiene el usuario. La persistencia móvil de Haslo sigue parte de ese criterio. Los apuntes creados solo en el móvil tienen un origen local y las modificaciones de apuntes de escritorio se envían a la PC cuando está accesible. Bayou, por su parte, investiga la escritura en réplicas con conectividad limitada y la resolución de conflictos \cite{terry1995}. Haslo emplea una autoridad distinta para cada origen de apunte. La versión evaluada carece de edición desconectada y reconciliación automática para apuntes de escritorio.
+
+Gilbert~\cite{gilbert2015} estudió cómo las personas trasladan intenciones futuras al entorno mediante recordatorios. Este antecedente ayuda a plantear la función de programar un aviso asociado a una nota. El estudio citado se refiere al uso de recordatorios en sus propias tareas experimentales; Haslo todavía requiere una evaluación con estudiantes para medir si cambia su cumplimiento de entregas.
+
+\section{Diseño e implementación}
+\subsection{Responsabilidades y fronteras entre componentes}
+La Fig.~\ref{fig:arquitectura} muestra los dos clientes y los servicios que utilizan. La interfaz de Windows se implementó con Qt y C++; un controlador traduce las acciones del usuario en solicitudes al servidor FastAPI. El servidor conserva los apuntes del escritorio en SQLite. Android utiliza Kotlin y Jetpack Compose, con componentes separados para la vista, el transporte HTTP y la persistencia de apuntes y avisos. Esta división sigue el criterio de Parnas de encapsular decisiones de implementación dentro de módulos y exponer interfaces acotadas \cite{parnas1972}.
+
+\begin{figure}[t]
+\centering
+\setlength{\fboxsep}{4pt}
+\small
+\begin{tabular}{@{}c@{\hspace{0.6em}}c@{}}
+\fbox{\shortstack{Windows\\Qt / C++}} &
+\fbox{\shortstack{Android\\Kotlin / Compose}}\\[3pt]
+$\downarrow$ \textit{HTTP local} & $\downarrow$ \textit{HTTPS con token}\\[3pt]
+\multicolumn{2}{c}{\fbox{\shortstack{Servidor en la PC\\FastAPI y SQLite}}}\\[4pt]
+\multicolumn{2}{c}{Android también usa almacenamiento local}\\
+\multicolumn{2}{c}{y Gemini directo si el usuario lo configura.}
+\end{tabular}
+\caption{Relación entre los clientes, el servidor y la vía directa del móvil.}
+\label{fig:arquitectura}
+\end{figure}
+
+\subsection{Aplicación de patrones orientados a objetos}
+El motor de rutinas define una interfaz de consulta común, \texttt{TaskSourceStrategy}. Los adaptadores \texttt{ClassroomTaskSource} y \texttt{DuticIcalTaskSource} recuperan datos de fuentes distintas y los convierten en objetos \texttt{AcademicTask}. El planificador puede procesar esos objetos sin incorporar los detalles de OAuth o del calendario iCal en su lógica de selección de tareas. Este uso de Estrategia también permite sustituir una fuente externa por una fuente controlada durante una prueba.
+
+El motor organiza la descarga de adjuntos, la generación del plan y la preparación de la carpeta como comandos. El bus de eventos aplica Observador: el centro de notificaciones y el registro de auditoría reaccionan a los eventos de la rutina sin decidir cuándo se ejecuta. Estas separaciones mantienen acotadas las responsabilidades: una fuente obtiene y normaliza datos, un comando realiza una operación y un observador informa de lo ocurrido.
+
+\subsection{Menús y tareas desde cada dispositivo}
+En Windows, \textit{Inicio} reúne recordatorios, archivos generados y acceso a monitores; \textit{Chats} gestiona conversaciones y proyectos; \textit{Conexiones} presenta el emparejamiento móvil y las integraciones; \textit{Configuración} agrupa proveedores y preferencias; y \textit{Apuntes} reúne el calendario y las operaciones sobre notas. En Android, \textit{Chat} y \textit{Apuntes} permiten consultar o crear contenido. \textit{Archivos de la PC} y \textit{Estado de la PC} exponen funciones dependientes de la conexión. \textit{Conexión} administra el vínculo y \textit{Conectar una IA} configura Gemini en el teléfono. \textit{Automatizaciones} agrupa recordatorios y acciones académicas, y el menú de apariencia controla la presentación de la app.
+
+El origen de una conversación determina dónde se guarda. Un chat creado para la PC usa el historial de escritorio. Un chat local utiliza el historial guardado en Android y puede consultar Gemini con Internet y una clave móvil. Si durante una desconexión se continúa temporalmente un chat de la PC con Gemini móvil, esos mensajes temporales se descartan al recuperar el historial de escritorio. El catálogo y el contexto de cada conversación permiten mantener separados, por ejemplo, los intercambios de dos proyectos.
+
+\begin{table}[t]
+\caption{Disponibilidad de las funciones desde Android}
+\label{tab:conectividad}
+\centering
+\small
+\begin{tabular}{@{}p{0.44\columnwidth}p{0.49\columnwidth}@{}}
+\hline
+Función & Dependencia principal\\
+\hline
+Crear un apunte local y programar su aviso & Almacenamiento y permisos de Android\\
+Consultar apuntes de la PC ya recibidos & Copia local de la última sincronización\\
+Corregir un apunte con la PC apagada & Internet y clave Gemini móvil\\
+Explorar archivos o consultar el estado de la PC & PC encendida y sesión vinculada\\
+Editar un apunte de escritorio & Conexión con el servidor de la PC\\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Acceso móvil a los archivos de la PC}
+La Fig.~\ref{fig:archivos} resume el flujo. El explorador móvil consulta al servidor y muestra las carpetas que existen entre las raíces permitidas: \textit{Escritorio}, \textit{Documentos}, \textit{Descargas} y los proyectos generados por Haslo. Desde una carpeta, el usuario puede listar archivos, previsualizar o editar texto compatible, descargar archivos y subir documentos. Una modificación hecha desde Android se aplica en el archivo de la PC, y el servidor guarda una copia previa al sobrescribir.
+
+\begin{figure}[t]
+\centering
+\small
+\begin{tabular}{c}
+\fbox{\shortstack{Android\\Abrir Archivos de la PC}}\\[2pt]
+$\downarrow$ Solicitud autenticada\\[2pt]
+\fbox{\shortstack{Servidor Haslo\\Comprobar ruta y permisos}}\\[2pt]
+$\downarrow$ Operar dentro de una raíz permitida\\[2pt]
+\fbox{\shortstack{PC\\Listar, leer, editar, subir o descargar}}
+\end{tabular}
+\caption{Flujo de una operación sobre archivos desde Android.}
+\label{fig:archivos}
+\end{figure}
+
+El servidor resuelve la ruta antes de operar y verifica que pertenezca a una raíz permitida. También bloquea archivos protegidos, como configuraciones privadas y claves de firma. La validación se aplica en el servidor porque los controles de la interfaz no son suficientes para restringir una solicitud HTTP. Esta característica da acceso a archivos que permanecen en la PC, por lo que la navegación requiere que el servidor siga disponible.
+
+\subsection{Apuntes, calendario y conexión}
+Cada apunte tiene un identificador, título, contenido, fecha y, cuando el usuario lo solicita, una fecha de aviso y una preferencia de sonido. El calendario utiliza la fecha del apunte para el contador verde. El naranja contabiliza avisos y vencimientos de entregas que ya detectó el Piloto Académico. Seleccionar un día filtra la lista de apuntes. El piloto consulta fuentes como Classroom y DUTIC cuando están configuradas y conserva los datos de las tareas procesadas. El calendario consulta esos registros, por lo que su contenido depende de la última revisión.
+
+Para acceder a los apuntes de escritorio, el teléfono se vincula mediante un QR temporal. Después del emparejamiento, el cliente móvil usa un token para las solicitudes al servidor. Android conserva la última copia de los apuntes recibidos. Si la PC se desconecta, el usuario puede consultar esa copia y crear o editar apuntes propios del teléfono. Editar o eliminar un apunte cuyo origen es Windows requiere conexión con el servidor. Esta distinción delimita qué cambios es posible confirmar desde cada dispositivo.
+
+\begin{figure}[t]
+\centering
+\small
+\begin{tabular}{@{}c@{\hspace{0.8em}}c@{}}
+\fbox{\shortstack{Apunte local\\Origen Android}} &
+\fbox{\shortstack{Apunte de la PC\\Origen Windows}}\\[3pt]
+$\downarrow$ & $\downarrow$\\[2pt]
+\shortstack{Edición en\\el teléfono} &
+\shortstack{Sincronización\\desde el servidor}\\[3pt]
+$\downarrow$ & $\downarrow$\\[2pt]
+\multicolumn{2}{c}{\fbox{Calendario y lista diaria en Android}}
+\end{tabular}
+\caption{Convergencia de apuntes de distinto origen en la vista diaria del móvil.}
+\label{fig:origen}
+\end{figure}
+
+La Fig.~\ref{fig:origen} muestra cómo los dos orígenes llegan a la misma vista. La Tabla~\ref{tab:conectividad} identifica qué puede usar el estudiante según la conexión. La separación evita interpretar una copia consultable como si fuese una réplica editable fuera de línea.
+
+\subsection{Avisos y edición asistida}
+El componente Android de recordatorios registra avisos de una sola ejecución mediante \texttt{AlarmManager}. Si el sistema concede permiso de alarmas exactas, se solicita una ejecución a la hora elegida. Con el permiso desactivado, el sistema puede retrasarla. El receptor de arranque permite reprogramar los avisos guardados. El permiso de notificaciones y la configuración de sonido del canal también condicionan lo que recibe el usuario.
+
+La corrección asistida solicita mejoras de ortografía, puntuación y redacción sin alterar fechas ni compromisos indicados en el texto. La aplicación selecciona la IA del escritorio si la PC está conectada. Si está desconectada, usa directamente la clave Gemini guardada en Android. También puede recurrir a esa clave si falla la consulta al escritorio. El guardado de apuntes locales sigue disponible si no se puede llamar al proveedor. Por tanto, el almacenamiento local no requiere Internet, mientras que la corrección mediante Gemini sí lo requiere.
+
+\section{Método de evaluación}
+Se tomó como referencia el commit \texttt{cde9646} y la versión móvil \texttt{1.0.5}. Se ejecutaron tres conjuntos de pruebas en la máquina de desarrollo: \texttt{unittest} para Python, CTest para Qt y las pruebas unitarias de Gradle para Android. La unidad de observación fue el caso automatizado. Los recuentos indican cobertura de escenarios de prueba ejecutados y no equivalen a tasas de éxito para una población de usuarios.
+
+El backend incluye casos sobre aislamiento de conversaciones, API móvil y rutinas académicas. En archivos, un caso escribe y lee contenido de prueba, comprueba el respaldo al sobrescribir, lista el directorio y verifica operaciones de carga y descarga. Otros casos comprueban el bloqueo de claves y rutas externas. Entre las rutinas, se comprobó la deduplicación de tareas y la prioridad de vencimientos cercanos con datos controlados. La suite Qt incluye un caso donde el usuario cambia del primer al último día del mes y se verifica que la tabla muestra los apuntes de la fecha elegida. En Android, dos pruebas del cuaderno sustituyen las llamadas externas por funciones controladas: una verifica que el cliente no consulta la PC si está desconectada, y la otra que recurre a Gemini móvil tras un fallo del escritorio.
+
+Para reproducir los resultados desde la raíz del repositorio, se puede ejecutar \texttt{python -m unittest discover -s tests -q} en el entorno de Python del proyecto y \texttt{ctest --test-dir build/haslo} con el cliente Qt ya compilado. Desde la carpeta \texttt{mobile}, se ejecutan las tareas \texttt{:app:testDebugUnitTest} y \texttt{:app:lintDebug}. Los recuentos se obtienen de las ejecuciones locales del 6 de diciembre de 2026.
+
+\section{Resultados y limitaciones}
+La Tabla~\ref{tab:pruebas} resume la ejecución. También se completó el análisis estático de Android. En una ejecución focalizada, los siete casos de la API móvil pasaron, incluidos los de archivos, vinculación y sincronización.
+
+\begin{table}[t]
+\caption{Resultados de la ejecución local}
+\label{tab:pruebas}
+\centering
+\begin{tabular}{@{}lll@{}}
+\hline
+Componente & Ejecución & Resultado\\
+\hline
+Backend Python & 64 pruebas & 64 aprobadas\\
+Cliente Qt & 1 suite CTest & Aprobada\\
+Cliente Android & 13 pruebas & 13 aprobadas\\
+\hline
+\end{tabular}
+\end{table}
+
+La evaluación se limita a servicios y lógica de cliente en condiciones controladas. No estima productividad, latencia de sincronización en una red real ni entrega de alarmas con la pantalla bloqueada. La prueba de archivos usa un directorio temporal para verificar el contrato HTTP sin depender de documentos personales.
+
+\section{Conclusiones}
+Haslo distingue las acciones que pueden resolverse en el teléfono de las que requieren la computadora. Cuando la PC está accesible, el teléfono puede solicitar archivos de carpetas autorizadas, consultar sus apuntes y continuar conversaciones. Si la PC se desconecta, el guardado local y los avisos programados por Android siguen siendo funciones del teléfono. Los casos automatizados respaldan el acceso a archivos dentro de los límites establecidos, el filtrado diario, la selección de IA y partes del procesamiento académico.
+
+\bibliographystyle{IEEEtran}
+\bibliography{referencias}
+\end{document}
