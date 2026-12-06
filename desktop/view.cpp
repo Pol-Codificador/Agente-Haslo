@@ -5,6 +5,70 @@
 #include <QTextBrowser>
 
 namespace {
+QDate entryDate(const QJsonObject& entry,const char* field){
+    const auto epoch=entry[field].toVariant().toLongLong();
+    return epoch>0?QDateTime::fromMSecsSinceEpoch(epoch).date():QDate();
+}
+
+class NotebookCalendar final:public QCalendarWidget {
+public:
+    QHash<QDate,int> notes, pending;
+    void setCounts(const QJsonArray& entries,const QJsonArray& tasks){
+        notes.clear();
+        pending.clear();
+        for(const auto& value:entries){
+            const auto note=value.toObject();
+            ++notes[entryDate(note,"date")];
+            if(const auto due=entryDate(note,"reminder");due.isValid())++pending[due];
+        }
+        for(const auto& task:tasks)++pending[entryDate(task.toObject(),"due")];
+        updateCells();
+    }
+protected:
+    void paintCell(QPainter* painter,const QRect& rect,QDate date) const override{
+        painter->save();
+        const bool inMonth=date.month()==monthShown()&&date.year()==yearShown();
+        const bool selected=date==selectedDate();
+        const bool today=date==QDate::currentDate();
+        painter->fillRect(rect,QColor("#ffffff"));
+        painter->setPen(Qt::NoPen);
+        if(selected||today){
+            painter->setBrush(QColor(selected?"#dce9ff":"#f0f5ff"));
+            painter->drawRoundedRect(rect.adjusted(2,1,-2,-1),6,6);
+        }
+        if(!inMonth){painter->restore();return;}
+        painter->setPen(QColor(selected||today?"#184b9c":"#192943"));
+        auto font=painter->font();
+        font.setBold(selected||today);
+        painter->setFont(font);
+        const bool hasCounts=notes.value(date)>0||pending.value(date)>0;
+        painter->drawText(hasCounts?rect.adjusted(5,2,0,-11):rect,hasCounts?
+            Qt::AlignLeft|Qt::AlignVCenter:Qt::AlignCenter,QString::number(date.day()));
+        const auto badge=[&](int count,int right,const QColor& color){
+            if(count<=0)return;
+            const auto label=QString::number(count);
+            const int width=qMax(19,painter->fontMetrics().horizontalAdvance(label)+8);
+            const QRect box(right-width,rect.bottom()-17,width,16);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(color);
+            painter->drawRoundedRect(box,5,5);
+            painter->setPen(Qt::white);
+            painter->drawText(box,Qt::AlignCenter,label);
+        };
+        badge(notes.value(date),rect.left()+rect.width()/2,QColor("#16794b"));
+        badge(pending.value(date),rect.right()-3,QColor("#aa4a0b"));
+        painter->restore();
+    }
+};
+
+QString alertTypeLabel(const QString& value){
+    static const QHash<QString,QString> labels={
+        {"timer","Temporizador"},{"battery_low","Batería baja"},
+        {"process_finished","Al terminar un programa"},{"dutic_check","Revisar DUTIC"}
+    };
+    return labels.value(value,value);
+}
+
 QPixmap lineIcon(const QString& requested,const QColor& color=QColor("#0865ed")){
     QString name=requested;
     if(name.contains("classroom"))name=name.contains("download")?"materials":"classroom";
@@ -45,9 +109,9 @@ MainView::MainView(QWidget* parent):QMainWindow(parent) {
     auto* sidebar=new QFrame;sidebar->setObjectName("sidebar");sidebar->setFixedWidth(260);auto* nav=new QVBoxLayout(sidebar);nav->setContentsMargins(20,28,20,20);nav->setSpacing(7);
     auto* logo=new QLabel;logo->setPixmap(QPixmap(":/haslo/symbol.png").scaled(190,110,Qt::KeepAspectRatio,Qt::SmoothTransformation));logo->setAlignment(Qt::AlignCenter);logo->setObjectName("brandSymbol");nav->addWidget(logo);
     auto* brand=new QLabel("Haslo");brand->setObjectName("brand");nav->addWidget(brand);auto* tagline=new QLabel("TU ESPACIO INTELIGENTE");tagline->setObjectName("eyebrow");nav->addWidget(tagline);nav->addSpacing(24);
-    const QStringList titles={"Inicio","Chats","Conexiones","Configuración"};
+    const QStringList titles={"Inicio","Chats","Conexiones","Configuración","Apuntes"};
     auto* group=new QButtonGroup(this);group->setExclusive(true);
-    const QStringList navIcons={"home","chat","connections","settings"};
+    const QStringList navIcons={"home","chat","connections","settings","notes"};
     for(int i=0;i<titles.size();++i){auto* b=button(titles[i]);b->setIcon(QIcon(lineIcon(navIcons[i])));b->setIconSize(QSize(23,23));b->setCheckable(true);b->setObjectName("nav");group->addButton(b,i);navigation.append(b);nav->addWidget(b);if(i==0)b->setChecked(true);connect(b,&QPushButton::clicked,this,[this,i]{showPage(i);emit intent("navigate",{{"index",i}});});}
     nav->addSpacing(26);auto* divider=new QFrame;divider->setObjectName("divider");divider->setFixedHeight(1);nav->addWidget(divider);nav->addSpacing(12);auto* heading=new QHBoxLayout;auto* projectHeading=new QLabel("PROYECTOS Y CHATS");projectHeading->setObjectName("eyebrow");heading->addWidget(projectHeading);auto* add=button("+");add->setObjectName("compact");add->setFixedSize(30,30);heading->addWidget(add);nav->addLayout(heading);
     auto* create=new QMenu(add);create->addAction("Nuevo proyecto",this,[this]{emit intent("project.create",{});});create->addAction("Nuevo chat libre",this,[this]{emit intent("chat.create",{});});add->setMenu(create);
@@ -74,7 +138,7 @@ MainView::MainView(QWidget* parent):QMainWindow(parent) {
     for(const auto& entry:QList<QPair<QString,int>>{{"Ir a mis chats  →",1},{"Administrar conexiones",2}}){auto* b=button(entry.first);b->setObjectName(entry.second==1?"primary":"quiet");shortcuts->addWidget(b);connect(b,&QPushButton::clicked,this,[this,entry]{showPage(entry.second);emit intent("navigate",{{"index",entry.second}});});}
     shortcuts->addStretch();heroBox->addLayout(shortcuts);home->addWidget(hero);
     auto* workspaceActions=new QHBoxLayout;workspaceActions->setSpacing(12);
-    for(const auto& action:QList<RowAction>{{"notes.list","Mis notas"},{"alerts.list","Recordatorios"},{"files.list","Archivos"},{"monitors","Monitores"}}){auto* b=button(action.label);b->setObjectName("quiet");workspaceActions->addWidget(b);connect(b,&QPushButton::clicked,this,[this,action]{emit intent(action.id,{});});}
+    for(const auto& action:QList<RowAction>{{"alerts.list","Recordatorios"},{"files.list","Archivos"},{"monitors","Monitores"}}){auto* b=button(action.label);b->setObjectName("quiet");workspaceActions->addWidget(b);connect(b,&QPushButton::clicked,this,[this,action]{emit intent(action.id,{});});}
     workspaceActions->addStretch();home->addLayout(workspaceActions);
     auto* metrics=new QHBoxLayout;metrics->setSpacing(16);
     for(const auto& entry:QList<QPair<QString,QString>>{{"CPU","homeCpu"},{"Memoria RAM","homeRam"},{"Tareas en ejecución","homeTasks"},{"Archivos generados","homeFiles"}}){auto* card=new QFrame;card->setObjectName("contextPanel");auto* l=new QVBoxLayout(card);l->setContentsMargins(22,20,22,20);auto* title=new QLabel(entry.first);title->setObjectName("muted");l->addWidget(title);auto* value=new QLabel("—");value->setObjectName(entry.second);value->setProperty("metric",true);l->addWidget(value);metrics->addWidget(card,1);}
@@ -118,7 +182,97 @@ MainView::MainView(QWidget* parent):QMainWindow(parent) {
     auto* addKey=button("+  Agregar clave");addKey->setObjectName("primary");toolsRow->addWidget(addKey);connect(addKey,&QPushButton::clicked,this,[this]{emit intent("keys.add",{});});keyBox->insertLayout(1,toolsRow);
     auto* safety=new QLabel("Las claves se muestran ocultas. Usa el menú de cada fila para comprobar, editar o copiar.");safety->setObjectName("caption");safety->setWordWrap(true);keyBox->addWidget(safety);settings->addTab(keyPage,"Claves API");
     settings->addTab(actionPanel("models","Preferencias y consumo real reportado.",{{"models.select","Seleccionar modelo"},{"models.usage","Ver consumo"},{"web.preferences","Generación web"},{"privacy","Privacidad"}}),"Modelos y preferencias");pages->addWidget(settings);
-    notes=nullptr;alerts=nullptr;files=nullptr;activity=nullptr;
+    auto* notebook=dataPage("Apuntes",notes,{"Título","Contenido","Fecha","Aviso"});
+    notebook->setObjectName("notebookPage");
+    notebook->setStyleSheet(R"(
+        QWidget#notebookPage { background:#f6f8fc; border-radius:12px; }
+        QWidget#notebookPage QWidget { color:#192943; }
+        QCalendarWidget { background:#ffffff; border:1px solid #dce5f2; border-radius:10px; }
+        QCalendarWidget QWidget#qt_calendar_navigationbar { background:#eaf1fb; }
+        QCalendarWidget QToolButton { background:#eaf1fb; color:#184b9c; border:0; }
+        QCalendarWidget QSpinBox, QCalendarWidget QMenu { background:#ffffff; color:#192943; }
+        QCalendarWidget QAbstractItemView { background:#ffffff; alternate-background-color:#f0f5fb; color:#344968; }
+        QCalendarWidget QTableView::item { background:#f0f5fb; color:#344968; }
+        QTableWidget { background:#ffffff; alternate-background-color:#f7faff;
+            border:1px solid #dce5f2; selection-background-color:#dce9ff; selection-color:#192943; }
+        QTableWidget::item { border-bottom:1px solid #e3ebf6; }
+        QHeaderView::section { background:#edf3fb; color:#344968; }
+        QLineEdit { background:#ffffff; border:1px solid #dce5f2; }
+        QPushButton { background:#ffffff; border:1px solid #d4dfef; color:#244d87; }
+        QWidget#notebookPage QPushButton#notebookNew { background:#175bc1; color:#ffffff; font-weight:600; }
+        QPushButton:hover { border-color:#6b98d8; }
+        QPushButton:disabled { color:#657690; background:#edf1f7; }
+        QLabel#notebookDay { background:#ffffff; padding:14px; border:1px solid #dce5f2; border-radius:10px; }
+    )");
+    auto* notebookLayout=qobject_cast<QVBoxLayout*>(notebook->layout());
+    auto* noteActions=new QHBoxLayout;
+    noteCalendar=new NotebookCalendar;
+    noteCalendar->setLocale(QLocale(QLocale::Spanish,QLocale::Peru));
+    noteCalendar->setFirstDayOfWeek(Qt::Monday);
+    noteCalendar->setVerticalHeaderFormat(QCalendarWidget::NoVerticalHeader);
+    noteCalendar->setMinimumHeight(280);
+    auto* calendarRow=new QHBoxLayout;
+    calendarRow->addWidget(noteCalendar,3);
+    notebookLayout->insertLayout(1,calendarRow);
+    auto* legend=new QLabel("Verde: apuntes del día  ·  Naranja: avisos y entregas del día");
+    notebookLayout->insertWidget(2,legend);
+    notebookTasks=new QLabel;
+    notebookTasks->setObjectName("notebookDay");
+    notebookTasks->setTextFormat(Qt::PlainText);
+    notebookTasks->setWordWrap(true);
+    notebookTasks->setAlignment(Qt::AlignTop|Qt::AlignLeft);
+    auto* dueScroll=new QScrollArea;
+    dueScroll->setWidgetResizable(true);
+    dueScroll->setFrameShape(QFrame::NoFrame);
+    dueScroll->setMinimumWidth(220);
+    dueScroll->setWidget(notebookTasks);
+    calendarRow->addWidget(dueScroll,2);
+    connect(noteCalendar,&QCalendarWidget::selectionChanged,this,&MainView::renderNotebookDay);
+    connect(noteCalendar,&QCalendarWidget::currentPageChanged,this,[this](int year,int month){
+        const auto selected=noteCalendar->selectedDate();
+        if(selected.year()!=year||selected.month()!=month)noteCalendar->setSelectedDate(QDate(year,month,1));
+    });
+    for(const auto& action:QList<RowAction>{{"notes.add","Nuevo apunte"},{"notes.view","Ver"},{"notes.edit","Editar"},{"notes.delete","Eliminar"}}){
+        auto* control=button(action.label);
+        if(action.id=="notes.add")control->setObjectName("notebookNew");
+        else{
+            control->setEnabled(false);
+            connect(notes,&QTableWidget::itemSelectionChanged,this,[this,control]{
+                control->setEnabled(!notes->selectedItems().isEmpty());
+            });
+        }
+        noteActions->addWidget(control);
+        connect(control,&QPushButton::clicked,this,[this,action]{
+            if(action.id=="notes.add"){emit intent(action.id,{});return;}
+            if(auto* first=notes->item(notes->currentRow(),0)){
+                const auto note=first->data(Qt::UserRole).toJsonObject();
+                if(action.id=="notes.view"){
+                    auto* dialog=new QDialog(this);
+                    dialog->setAttribute(Qt::WA_DeleteOnClose);
+                    dialog->setWindowTitle(note["title"].toString());
+                    dialog->resize(650,460);
+                    dialog->setStyleSheet("QDialog,QPlainTextEdit{background:#ffffff;color:#192943;} QPushButton{background:#edf3fb;color:#184b9c;}");
+                    auto* layout=new QVBoxLayout(dialog);
+                    auto* reading=new QPlainTextEdit(note["body"].toString(),dialog);
+                    reading->setReadOnly(true);
+                    layout->addWidget(reading);
+                    auto* close=button("Cerrar",dialog);
+                    connect(close,&QPushButton::clicked,dialog,&QDialog::accept);
+                    layout->addWidget(close,0,Qt::AlignRight);
+                    dialog->open();
+                }
+                else emit intent(action.id,note);
+            }
+        });
+    }
+    noteActions->addStretch();
+    notebookLayout->insertLayout(3,noteActions);
+    connect(notes,&QTableWidget::cellDoubleClicked,this,[this](int row,int){
+        if(auto* first=notes->item(row,0))emit intent("notes.edit",first->data(Qt::UserRole).toJsonObject());
+    });
+    pages->addWidget(notebook);
+    renderNotebookDay();
+    alerts=nullptr;files=nullptr;activity=nullptr;
     setWindowIcon(QIcon(":/haslo/icon.ico"));applyTheme();showPage(0);
 }
 QWidget* MainView::actionPanel(const QString& id,const QString& description,const QList<RowAction>& actions){
@@ -234,9 +388,44 @@ void MainView::setKeys(const QJsonArray& rows){
 
 void MainView::showUsage(const QJsonObject& data){QString text;haslo::TokenUsage total;for(auto it=data.begin();it!=data.end();++it){const auto row=it.value().toObject();haslo::TokenUsage usage{static_cast<qint64>(row["tokens"].toDouble()),0};total=total+usage;text+=it.key()+": "+describe(usage)+" · "+QString::number(row["requests"].toInt())+" consultas\n";}text+="\nTotal reportado: "+describe(total);showInformation("Consumo de modelos",text);}
 void MainView::setNotes(const QJsonArray& rows){
-    if(notesDialog)notesDialog->close();
-    auto* d=new QDialog(this);notesDialog=d;d->setAttribute(Qt::WA_DeleteOnClose);d->setWindowTitle("Memoria");d->resize(850,500);auto* l=new QVBoxLayout(d);QTableWidget* table=nullptr;l->addWidget(dataPage("Segundo Cerebro",table,{"Tema","Contenido","Etiquetas"}));populate(table,rows,{"topic","content","tags"});
-    auto* add=button("Guardar nota");l->addWidget(add);connect(add,&QPushButton::clicked,this,[this]{emit intent("notes.add",{});});auto* remove=button("Eliminar seleccionada");l->addWidget(remove);connect(remove,&QPushButton::clicked,this,[this,table]{if(table->currentRow()>=0)emit intent("notes.delete",table->item(table->currentRow(),0)->data(Qt::UserRole).toJsonObject());});d->open();
+    notebookRows=rows;
+    static_cast<NotebookCalendar*>(noteCalendar)->setCounts(notebookRows,academicRows);
+    renderNotebookDay();
+}
+
+void MainView::setNotebookTasks(const QJsonArray& rows){
+    academicRows=rows;
+    static_cast<NotebookCalendar*>(noteCalendar)->setCounts(notebookRows,academicRows);
+    renderNotebookDay();
+}
+
+void MainView::renderNotebookDay(){
+    const auto day=noteCalendar->selectedDate();
+    QJsonArray rows;
+    QStringList pending;
+    for(const auto& value:notebookRows){
+        const auto note=value.toObject();
+        if(entryDate(note,"date")==day)rows.append(note);
+        if(entryDate(note,"reminder")==day)pending.append(note["title"].toString());
+    }
+    for(const auto& value:academicRows){
+        const auto task=value.toObject();
+        if(entryDate(task,"due")==day)pending.append(task["title"].toString()+" · "+task["course"].toString());
+    }
+    notebookTasks->setText(noteCalendar->locale().toString(day,QLocale::LongFormat)+
+        (pending.isEmpty()?"\nSin pendientes para este día.":"\nPendientes · "+pending.join("\n")));
+    populate(notes,rows,{"title","body","date","reminder"});
+    for(int index=0;index<rows.size();++index){
+        const auto note=rows[index].toObject();
+        const auto renderDate=[&note](const char* field){
+            const auto ms=note[field].toVariant().toLongLong();
+            return ms>0?QDateTime::fromMSecsSinceEpoch(ms).toString("dd/MM/yyyy HH:mm"):QString();
+        };
+        notes->item(index,2)->setText(renderDate("date"));
+        const auto reminder=renderDate("reminder");
+        notes->item(index,3)->setText(reminder.isEmpty()?"Sin aviso":
+            reminder+(note["sound"].toBool()?" · Con sonido":""));
+    }
 }
 void MainView::setAlerts(const QJsonArray& rows,bool routineEnabled){
     if(alertsDialog)alertsDialog->close();
@@ -250,6 +439,14 @@ void MainView::setAlerts(const QJsonArray& rows,bool routineEnabled){
     auto* viewPlan=button("Ver plan");viewPlan->setObjectName("quiet");viewPlan->setEnabled(false);routineBar->addWidget(viewPlan);
     routineBar->addStretch();l->addLayout(routineBar);
     QTableWidget* table=nullptr;l->addWidget(dataPage("Vigilantes y recordatorios",table,{"Tipo","Detalle","Estado"}));populate(table,rows,{"condition_type","detail","status"});
+    const QHash<QString,QString> states={{"active","Activo"},{"cancelled","Cancelado"},
+        {"triggered","Activado"},{"failed","Falló"},{"read","Leído"},{"unread","Sin leer"}};
+    for(int row=0;row<table->rowCount();++row){
+        auto* type=table->item(row,0);
+        type->setText(alertTypeLabel(type->text()));
+        auto* state=table->item(row,2);
+        state->setText(states.value(state->text(),state->text()));
+    }
     auto selectedTaskId=[table]()->int{
         if(!table||table->currentRow()<0)return 0;
         const auto row=table->item(table->currentRow(),0)->data(Qt::UserRole).toJsonObject();
@@ -301,10 +498,37 @@ void MainView::showAttachments(const QJsonObject& response){
 }
 void MainView::showInformation(const QString& title,const QString& message){auto* d=new QMessageBox(QMessageBox::Information,title,message,QMessageBox::Ok,this);d->setAttribute(Qt::WA_DeleteOnClose);d->open();}
 void MainView::showError(const QString& message){showInformation("No se pudo completar",message);}
-void MainView::editForm(const QString& title,const QList<FieldSpec>& fields,std::function<void(QJsonObject)> accepted){
+void MainView::editForm(const QString& title,const QList<FieldSpec>& fields,std::function<void(QJsonObject)> accepted,
+                        const QString& alternateAction){
     auto* d=new QDialog(this);d->setAttribute(Qt::WA_DeleteOnClose);d->setWindowTitle(title);d->setMinimumWidth(500);auto* layout=new QFormLayout(d);QHash<QString,QWidget*> inputs;
-    for(const auto& field:fields){QWidget* w=nullptr;if(!field.choices.isEmpty()){auto* combo=new QComboBox;combo->addItems(field.choices);combo->setCurrentText(field.value);w=combo;}else if(field.multiline){auto* text=new QPlainTextEdit(field.value);w=text;}else{auto* text=new QLineEdit(field.value);if(field.secret)text->setEchoMode(QLineEdit::Password);w=text;}inputs[field.key]=w;layout->addRow(field.label,w);}
-    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Save|QDialogButtonBox::Cancel);layout->addRow(buttons);connect(buttons,&QDialogButtonBox::rejected,d,&QDialog::reject);connect(buttons,&QDialogButtonBox::accepted,d,[d,inputs,accepted]{QJsonObject result;for(auto it=inputs.begin();it!=inputs.end();++it){if(auto* w=qobject_cast<QLineEdit*>(it.value()))result[it.key()]=w->text();else if(auto* w=qobject_cast<QPlainTextEdit*>(it.value()))result[it.key()]=w->toPlainText();else if(auto* w=qobject_cast<QComboBox*>(it.value()))result[it.key()]=w->currentText();}try{accepted(result);d->accept();}catch(const std::exception& error){QMessageBox::warning(d,"Revisa los datos",error.what());}});d->open();
+    if(title=="Editar apunte"){
+        d->setMinimumWidth(620);
+        d->setStyleSheet("QDialog{background:#f6f8fc;} QWidget{color:#192943;} QLineEdit,QPlainTextEdit,QComboBox,QComboBox QAbstractItemView{background:#ffffff;color:#192943;border:1px solid #dce5f2;} QPushButton{background:#edf3fb;color:#184b9c;}");
+    }
+    for(const auto& field:fields){QWidget* w=nullptr;if(!field.choices.isEmpty()){auto* combo=new QComboBox;for(const auto& choice:field.choices)combo->addItem(field.key=="condition_type"?alertTypeLabel(choice):choice,choice);const int index=combo->findData(field.value);if(index>=0)combo->setCurrentIndex(index);w=combo;}else if(field.multiline){auto* text=new QPlainTextEdit(field.value);w=text;}else{auto* text=new QLineEdit(field.value);if(field.secret)text->setEchoMode(QLineEdit::Password);w=text;}inputs[field.key]=w;layout->addRow(field.label,w);}
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Save|QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Save)->setText("Guardar");
+    buttons->button(QDialogButtonBox::Cancel)->setText("Cancelar");
+    layout->addRow(buttons);
+    connect(buttons,&QDialogButtonBox::rejected,d,&QDialog::reject);
+    const auto submit=[d,inputs,accepted](const QString& action){
+        QJsonObject result;
+        for(auto it=inputs.begin();it!=inputs.end();++it){
+            if(auto* w=qobject_cast<QLineEdit*>(it.value()))result[it.key()]=w->text();
+            else if(auto* w=qobject_cast<QPlainTextEdit*>(it.value()))result[it.key()]=w->toPlainText();
+            else if(auto* w=qobject_cast<QComboBox*>(it.value()))result[it.key()]=w->currentData().toString();
+        }
+        if(!action.isEmpty())result["action"]=action;
+        try{accepted(result);d->accept();}
+        catch(const std::exception& error){QMessageBox::warning(d,"Revisa los datos",error.what());}
+    };
+    connect(buttons,&QDialogButtonBox::accepted,d,[submit]{submit({});});
+    if(!alternateAction.isEmpty()){
+        auto* improve=buttons->addButton(alternateAction,QDialogButtonBox::ActionRole);
+        improve->setStyleSheet("background:#175bc1;color:white;font-weight:600;");
+        connect(improve,&QPushButton::clicked,d,[submit,alternateAction]{submit(alternateAction);});
+    }
+    d->open();
 }
 void MainView::chooseFile(std::function<void(QString)> selected,const QString& filter){const auto file=QFileDialog::getOpenFileName(this,"Selecciona un archivo",{},filter);if(!file.isEmpty())selected(file);}
 void MainView::confirm(const QString& title,const QString& message,std::function<void()> accepted){auto* d=new QMessageBox(QMessageBox::Question,title,message,QMessageBox::Yes|QMessageBox::Cancel,this);d->button(QMessageBox::Yes)->setText(title=="Cerrar y apagar Haslo"?"Cerrar y apagar":"Confirmar");d->button(QMessageBox::Cancel)->setText("Cancelar");d->setDefaultButton(QMessageBox::Cancel);d->setAttribute(Qt::WA_DeleteOnClose);connect(d,&QMessageBox::finished,this,[accepted](int result){if(result==QMessageBox::Yes)accepted();});d->open();}

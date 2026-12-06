@@ -76,6 +76,27 @@ class RemotePcBackendStrategy(
         return builder
     }
 
+    suspend fun notebook(): List<NotebookEntry> =
+        json.decodeFromString(executeJson(requestBuilder("/api/notebook").get().build()))
+
+    suspend fun notebookTasks(): List<NotebookTask> =
+        json.decodeFromString(executeJson(requestBuilder("/api/notebook/tasks").get().build()))
+
+    suspend fun editNotebookEntry(entry: NotebookEntry) {
+        executeJson(requestBuilder("/api/notebook/${entry.id}")
+            .put(json.encodeToString(entry).toRequestBody(jsonMedia)).build())
+    }
+
+    suspend fun deleteNotebookEntry(id: String) {
+        executeJson(requestBuilder("/api/notebook/$id").delete().build())
+    }
+
+    suspend fun formatNote(body: String): String {
+        val payload = buildJsonObject { put("body", body) }.toString().toRequestBody(jsonMedia)
+        val result = executeJson(requestBuilder("/api/notebook/format").post(payload).build())
+        return json.parseToJsonElement(result).jsonObject.getValue("body").jsonPrimitive.content
+    }
+
     private suspend fun executeJson(request: Request): String = withContext(Dispatchers.IO) {
         client.newCall(request).execute().use { response ->
             val bodyText = response.body?.string().orEmpty()

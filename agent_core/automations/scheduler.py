@@ -346,6 +346,25 @@ class ProactiveRoutineEngine:
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=2.0)
 
+    def calendar_tasks(self) -> list[dict[str, Any]]:
+        self._init_tables()
+        with _DB_LOCK, closing(_get_connection(self.db_path)) as conn:
+            rows = conn.execute("""
+                SELECT id, source, course, title, due_at FROM processed_tasks
+                WHERE source <> 'demo' AND due_at <> ''
+            """).fetchall()
+        tasks = []
+        for row in rows:
+            try:
+                due = datetime.fromisoformat(row["due_at"])
+                if due.tzinfo is None:
+                    from agent_core.config import LIMA_TZ
+                    due = due.replace(tzinfo=LIMA_TZ)
+                tasks.append(dict(row) | {"due": int(due.timestamp() * 1000)})
+            except ValueError:
+                continue
+        return sorted(tasks, key=lambda task: task["due"])
+
     def get_status(self) -> dict[str, Any]:
         self._init_tables()
         cfg = self.get_config()

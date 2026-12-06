@@ -30,6 +30,10 @@ class MainView final:public QMainWindow {
     QTabWidget* settings;
     QTableWidget* keys;
     QTableWidget* notes;
+    QCalendarWidget* noteCalendar;
+    QLabel* notebookTasks;
+    QJsonArray notebookRows, academicRows;
+    void renderNotebookDay();
     QTableWidget* alerts;
     QTableWidget* files;
     QTreeWidget* activity;
@@ -39,7 +43,7 @@ class MainView final:public QMainWindow {
     QHash<QString,QLabel*> stateLabels;
     bool dark=false;
     bool allowClose=false;
-    QPointer<QDialog> notesDialog,alertsDialog;
+    QPointer<QDialog> alertsDialog;
     QList<QPushButton*> navigation;
     QWidget* dataPage(const QString& title,QTableWidget*& table,const QStringList& headers);
     QWidget* actionPanel(const QString& id,const QString& description,const QList<RowAction>& actions);
@@ -72,6 +76,7 @@ public:
     void saveFile(const QString& name,std::function<void(QString)> selected);
     void setKeys(const QJsonArray& rows);
     void setNotes(const QJsonArray& rows);
+    void setNotebookTasks(const QJsonArray& rows);
     void setAlerts(const QJsonArray& rows,bool routineEnabled=false);
     void showTaskPlan(const QJsonObject& data);
     void setFiles(const QJsonArray& rows);
@@ -79,7 +84,8 @@ public:
     void showUsage(const QJsonObject& data);
     void showInformation(const QString& title,const QString& message);
     void showError(const QString& message);
-    void editForm(const QString& title,const QList<FieldSpec>& fields,std::function<void(QJsonObject)> accepted);
+    void editForm(const QString& title,const QList<FieldSpec>& fields,std::function<void(QJsonObject)> accepted,
+                  const QString& alternateAction={});
     void chooseFile(std::function<void(QString)> selected,const QString& filter);
     void confirm(const QString& title,const QString& message,std::function<void()> accepted);
 signals:

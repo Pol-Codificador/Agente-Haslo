@@ -16,6 +16,7 @@ class MainController final:public QObject {
     QTimer timer;
     bool pollPending=false;
     bool shuttingDown=false;
+    QJsonObject notebookDraft;
     bool catalogReady=false;
     QString syncRevision;
     void watchChanges();
@@ -27,6 +28,8 @@ class MainController final:public QObject {
     void refresh();
     void refreshConnections();
     void refreshCatalog();
+    void editNote(const QJsonObject& note);
+    void checkNotebookReminders(const QJsonArray& notes);
     void openChat(const QString& id);
     void send(const QString& text);
     void configureProfile(const QString& extra={},const QString& value={});

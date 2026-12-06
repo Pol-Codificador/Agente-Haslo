@@ -91,6 +91,8 @@ app.include_router(chats_router)
 from agent_core.provider_keys import router as keys_router, apply_catalog
 app.include_router(keys_router)
 app.include_router(mobile_auth_router)
+from agent_core.notebook import router as notebook_router
+app.include_router(notebook_router)
 app.include_router(mobile_tunnel_router)
 app.include_router(mobile_files_router)
 app.include_router(notifications_router)
@@ -460,6 +462,11 @@ def list_alerts_endpoint(limit: int = 25) -> dict[str, Any]:
             item["metadata"] = row["metadata"]
         alerts.append(item)
     return {"status": "ok", "count": len(alerts), "alerts": alerts}
+
+
+@app.get("/api/notebook/tasks")
+def notebook_tasks_endpoint() -> list[dict[str, Any]]:
+    return routine_engine.calendar_tasks()
 
 
 @app.get("/api/routines/status")

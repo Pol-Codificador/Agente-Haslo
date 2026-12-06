@@ -102,7 +102,7 @@ Agrega y verifica tu clave desde **Conectar una IA**. En modo automático, Haslo
 
 ## Android
 
-La versión actual es **1.0.3** (`versionCode 4`) y el identificador es `pe.edu.unsa.haslo`. Una actualización requiere el mismo identificador y certificado de firma. El [certificado público de distribución](mobile/haslo-release-cert.pem) permite comprobar esa firma.
+La versión actual es **1.0.5** (`versionCode 6`) y el identificador es `pe.edu.unsa.haslo`. Una actualización requiere el mismo identificador y certificado de firma. El [certificado público de distribución](mobile/haslo-release-cert.pem) permite comprobar esa firma.
 
 Las pruebas de código no generan un APK:
 

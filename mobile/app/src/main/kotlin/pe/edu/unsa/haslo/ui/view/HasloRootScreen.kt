@@ -62,6 +62,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.rounded.Edit
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import pe.edu.unsa.haslo.model.NotebookStore
+import pe.edu.unsa.haslo.model.RemotePcBackendStrategy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,6 +110,28 @@ fun HasloRootScreen(
     val colors = LocalHasloColors.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val notebookContext = LocalContext.current.applicationContext
+    val notebook = remember(notebookContext) { NotebookStore(notebookContext) }
+    var desktopNotes by remember { mutableStateOf(notebook.desktop()) }
+    var notebookTasks by remember { mutableStateOf(notebook.tasks()) }
+    LaunchedEffect(state.session.serverUrl, state.session.bearerToken) {
+        if (!state.session.isPaired) return@LaunchedEffect
+        val remote = RemotePcBackendStrategy({ state.session })
+        while (true) {
+            try {
+                val synced = remote.notebook()
+                notebook.sync(synced)
+                desktopNotes = synced
+                notebookTasks = remote.notebookTasks()
+                notebook.saveTasks(notebookTasks)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // Keep the last synced notes available while the PC is unreachable.
+            }
+            delay(20_000)
+        }
+    }
     var chooseChatOrigin by remember { mutableStateOf(false) }
     var pendingDeleteChat by remember { mutableStateOf<String?>(null) }
 
@@ -230,6 +259,11 @@ fun HasloRootScreen(
                             onOpenImage = { onCommand(HasloCommand.ViewImage(it)) },
                         )
 
+                        AppSection.NOTES -> NotebookView(notebook, desktopNotes, notebookTasks, state.session,
+                            state.connectionMode == ConnectionMode.PC_ONLINE) {
+                            notebook.sync(it)
+                            desktopNotes = it
+                        }
                         AppSection.AUTOMATIONS -> AutomationsView(
                             alerts = state.alerts,
                             connectionMode = state.connectionMode,
@@ -443,6 +477,7 @@ private fun HasloDrawerContent(
     val navItems: List<Pair<AppSection, ImageVector>> = listOf(
         AppSection.CHAT to Icons.Rounded.ChatBubbleOutline,
         AppSection.AUTOMATIONS to Icons.Rounded.Bolt,
+        AppSection.NOTES to Icons.Rounded.Edit,
         AppSection.FILES to Icons.Rounded.FolderOpen,
         AppSection.PC_STATUS to Icons.Rounded.MonitorHeart,
         AppSection.CONNECTION to Icons.Rounded.Link,

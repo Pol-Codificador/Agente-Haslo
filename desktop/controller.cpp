@@ -2,18 +2,30 @@
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QFileInfo>
+#include <utility>
 
 MainController::MainController(IBackend& m,MainView& v):model(m),view(v){
     view.setDark(QSettings().value("dark",false).toBool());
     selected=QSettings().value("chat").toString();
     commands["connections.refresh"]=std::make_shared<haslo::CallbackCommand>([this]{refreshConnections();});
     commands["keys.refresh"]=std::make_shared<haslo::CallbackCommand>([this]{model.request("/api/keys",{},"GET",[this](QJsonValue v){keyRows=v.toArray();view.setKeys(keyRows);});});
-    commands["notes.list"]=std::make_shared<haslo::CallbackCommand>([this]{model.request("/api/brain",{},"GET",[this](QJsonValue v){view.setNotes(v.toObject()["notes"].toArray());});});
+    commands["notes.list"]=std::make_shared<haslo::CallbackCommand>([this]{
+        model.request("/api/notebook",{},"GET",[this](QJsonValue v){view.setNotes(v.toArray());});
+        model.request("/api/notebook/tasks",{},"GET",[this](QJsonValue v){view.setNotebookTasks(v.toArray());});
+    });
     commands["alerts.list"]=std::make_shared<haslo::CallbackCommand>([this]{model.request("/api/routines/status",{},"GET",[this](QJsonValue s){const bool enabled=s.toObject()["config"].toObject()["enabled"].toInt()!=0;model.request("/api/alerts",{},"GET",[this,enabled](QJsonValue v){view.setAlerts(v.toObject()["alerts"].toArray(),enabled);});});});
     connect(&view,&MainView::intent,this,[this](QString a,QJsonObject p){try{dispatch(a,p);}catch(const std::exception& error){view.showError(error.what());}});
     connect(&model,&IBackend::failed,this,[this](const QString& message,const QString& path){
         if(shuttingDown){if(path=="/system/shutdown")view.finishShutdown();return;}
         if(path.startsWith("/api/sync")){QTimer::singleShot(3000,this,[this]{watchChanges();});return;}if(path=="/api/status"){pollPending=false;return;}
+        if(path=="/api/notebook?check=1")return;
+        if(!notebookDraft.isEmpty()&&(path=="/api/notebook/format"||
+            path=="/api/notebook"||path=="/api/notebook/"+notebookDraft["id"].toString())){
+            auto draft=std::exchange(notebookDraft,QJsonObject{});
+            view.showInformation("Apuntes",message);
+            editNote(draft);
+            return;
+        }
         if(message=="Chat no encontrado"&&(path.startsWith("/api/chats/")||path=="/chat")){
             const bool active=path=="/chat"||path=="/api/chats/"+selected;
             if(!active)return;
@@ -35,6 +47,7 @@ void MainController::watchChanges(){
 }
 void MainController::refresh(){
     if(shuttingDown)return;
+    model.request("/api/notebook?check=1",{},"GET",[this](QJsonValue v){if(!shuttingDown)checkNotebookReminders(v.toArray());});
     if(!pollPending){pollPending=true;
     model.request("/api/status",{},"GET",[this](QJsonValue v){pollPending=false;statusData=v.toObject();view.setStatus(statusData);});}
     if(view.activePage()==2)refreshMobile();
@@ -82,6 +95,59 @@ void MainController::send(const QString& text){
     model.request("/chat",{{"message",text},{"sender","haslo-desktop"},{"source","dashboard"},{"chat_id",selected}},"POST",[this](QJsonValue v){if(task.state()==haslo::TaskState::Running)task.finish(true);view.setSending(false);const auto result=v.toObject();view.appendMessage("agent",result["reply"].toString());view.showAttachments(result);view.setLastResponseTime(result["duration_ms"].toInt());const auto chat=result["chat_id"].toString();if(!chat.isEmpty())selected=chat;refreshCatalog();});
 }
 void MainController::remove(const QString& title,const QString& path){view.confirm(title,"Esta acción elimina los datos seleccionados. ¿Continuar?",[this,path]{model.request(path,{},"DELETE",[this,path](QJsonValue){refreshConnections();refreshCatalog();commands["keys.refresh"]->execute();if(path.startsWith("/api/brain/"))commands["notes.list"]->execute();if(path.startsWith("/api/alerts/"))commands["alerts.list"]->execute();});});}
+void MainController::editNote(const QJsonObject& note){
+    const QString pattern="yyyy-MM-dd HH:mm";
+    const auto asDate=[&](const char* key){
+        const auto ms=note[key].toVariant().toLongLong();
+        return ms>0?QDateTime::fromMSecsSinceEpoch(ms).toString(pattern):QString();
+    };
+    const auto date=asDate("date");
+    view.editForm("Editar apunte",{
+        {"title","Título",note["title"].toString()},
+        {"body","Contenido",note["body"].toString(),false,true},
+        {"date","Fecha del apunte (AAAA-MM-DD HH:mm)",date.isEmpty()?QDateTime::currentDateTime().toString(pattern):date},
+        {"reminder","Fecha del aviso (opcional)",asDate("reminder")},
+        {"sound","Sonido del aviso",note["sound"].toBool()?"Sí":"No",false,false,{"No","Sí"}}
+    },[this,note,pattern](QJsonObject values){
+        haslo::require(!values["body"].toString().trimmed().isEmpty(),"Escribe el contenido del apunte.");
+        const auto date=QDateTime::fromString(values["date"].toString(),pattern);
+        const auto reminderText=values["reminder"].toString().trimmed();
+        const auto reminder=QDateTime::fromString(reminderText,pattern);
+        haslo::require(date.isValid()&&(reminderText.isEmpty()||reminder.isValid()),"Usa el formato AAAA-MM-DD HH:mm.");
+        const auto action=values.take("action").toString();
+        values["date"]=date.toMSecsSinceEpoch();
+        values["reminder"]=reminderText.isEmpty()?0:reminder.toMSecsSinceEpoch();
+        values["sound"]=!reminderText.isEmpty()&&values["sound"].toString()=="Sí";
+        const auto id=note["id"].toString();
+        values["id"]=id;
+        notebookDraft=values;
+        if(action=="Mejorar con IA"){
+            model.request("/api/notebook/format",{{"body",values["body"]}},"POST",[this,values](QJsonValue result)mutable{
+                notebookDraft={};
+                values["body"]=result.toObject()["body"];
+                editNote(values);
+            });
+            return;
+        }
+        model.request(id.isEmpty()?"/api/notebook":"/api/notebook/"+id,values,id.isEmpty()?"POST":"PUT",
+            [this](QJsonValue){notebookDraft={};commands["notes.list"]->execute();});
+    },"Mejorar con IA");
+}
+
+void MainController::checkNotebookReminders(const QJsonArray& entries){
+    const auto now=QDateTime::currentMSecsSinceEpoch();
+    QSettings settings;
+    for(const auto& value:entries){
+        const auto note=value.toObject();
+        const auto due=note["reminder"].toVariant().toLongLong();
+        const auto key="notebook-reminders/"+note["id"].toString();
+        if(due<=0||due>now||settings.value(key).toLongLong()==due)continue;
+        settings.setValue(key,due);
+        if(note["sound"].toBool())QApplication::beep();
+        view.showInformation("Recordatorio de Haslo",note["title"].toString()+"\n\n"+note["body"].toString());
+    }
+}
+
 void MainController::configureProfile(const QString& extra,const QString& value){
     const auto values=settingsData["values"].toObject();
     QJsonObject payload={{"institutional_email",values["institutional_email"]},{"google_calendar_id",values["google_calendar_id"]}};
@@ -102,7 +168,7 @@ void MainController::dispatch(const QString& action,const QJsonObject& p){
     if(action=="mobile.revoke"){view.confirm("Revocar teléfono","Este teléfono perderá el acceso y tendrá que escanear otro QR para volver a conectarse.",[this,p]{model.request("/api/mobile/devices/"+QString::fromUtf8(QUrl::toPercentEncoding(p["id"].toString())),{},"DELETE",[this](QJsonValue){refreshMobile();});});return;}
     if(action=="chat.image"){const auto path=p["path"].toString();if(path.isEmpty())return;model.image("/api/chat-image?path="+QString::fromUtf8(QUrl::toPercentEncoding(path)),[this](QByteArray bytes){view.showImage(bytes);});return;}
     if(action=="help.mobile"){view.showInformation("Conectar Haslo Android","1. Pulsa Iniciar conexión y espera el QR.\n2. Abre Conexión en Haslo Android.\n3. Pulsa Escanear QR y apunta a esta pantalla.\n4. El teléfono se vincula sin abrir el navegador.\n\nAmbos equipos necesitan Internet. El enlace cambia al reiniciar el túnel. Usa Desconectar para cerrarlo o Revocar acceso para eliminar un teléfono.");return;}
-    if(action=="navigate"){const int index=p["index"].toInt();if(index==1){if(selected.isEmpty())dispatch("chat.create",{});else openChat(selected);}if(index==2)refreshConnections();if(index==3)commands["keys.refresh"]->execute();return;}
+    if(action=="navigate"){const int index=p["index"].toInt();if(index==1){if(selected.isEmpty())dispatch("chat.create",{});else openChat(selected);}if(index==2)refreshConnections();if(index==3)commands["keys.refresh"]->execute();if(index==4)commands["notes.list"]->execute();return;}
     if(action=="theme"){QSettings().setValue("dark",p["dark"].toBool());return;}
     if(action=="chat.open"){openChat(p["id"].toString());return;}
     if(action=="chat.send"){send(p["text"].toString());return;}
@@ -132,8 +198,13 @@ void MainController::dispatch(const QString& action,const QJsonObject& p){
     if(action=="models.select"){QStringList models={"Auto"};for(const auto& v:statusData["models"].toObject()["all_models"].toArray())models<<v.toString();view.editForm("Modelo preferido",{{"model","Modelo","Auto",false,false,models}},[this](QJsonObject v){model.request("/model",v,"POST");});return;}
     if(action=="models.usage"){view.showUsage(statusData["models"].toObject()["usage"].toObject());return;}
     if(action=="web.preferences"){model.request("/api/admin/web-generation",{},"GET",[this](QJsonValue v){auto o=v.toObject();view.editForm("Generación mediante IA web",{{"enabled","Permitir",o["enabled"].toBool()?"Sí":"No",false,false,{"No","Sí"}},{"browser","Navegador",o["browser"].toString(),false,false,{"brave","chrome","edge"}}},[this](QJsonObject values){values["enabled"]=values["enabled"]=="Sí";model.request("/api/admin/web-generation",values,"POST");});});return;}
-    if(action=="notes.add"){view.editForm("Guardar nota",{{"topic","Tema",""},{"content","Contenido","",false,true},{"tags","Etiquetas",""}},[this](QJsonObject v){model.request("/api/brain/save",v,"POST",[this](QJsonValue){commands["notes.list"]->execute();});});return;}
-    if(action=="notes.delete"){remove("Eliminar nota","/api/brain/"+QString::number(p["id"].toInt()));return;}
+    if(action=="notes.add"||action=="notes.edit"){editNote(p);return;}
+    if(action=="notes.delete"){
+        view.confirm("Eliminar apunte","¿Quieres eliminar este apunte y su aviso?",[this,p]{
+            model.request("/api/notebook/"+p["id"].toString(),{},"DELETE",[this](QJsonValue){commands["notes.list"]->execute();});
+        });
+        return;
+    }
     if(action=="alerts.add"){view.editForm("Crear automatización",{{"condition_type","Tipo","timer",false,false,{"timer","battery_low","process_finished","dutic_check"}},{"target_value","Tiempo o condición","5m"},{"message","Mensaje",""}},[this](QJsonObject v){model.request("/api/alerts/create",v,"POST",[this](QJsonValue){commands["alerts.list"]->execute();});});return;}
     if(action=="alerts.delete"){remove("Cancelar automatización","/api/alerts/"+QString::number(p["id"].toInt()));return;}
     if(action=="routines.run"){model.request("/api/routines/run",{},"POST",[this](QJsonValue v){const auto r=v.toObject()["result"].toObject();view.showInformation("Piloto Académico",r["summary"].toString("Rutina ejecutada."));commands["alerts.list"]->execute();});return;}

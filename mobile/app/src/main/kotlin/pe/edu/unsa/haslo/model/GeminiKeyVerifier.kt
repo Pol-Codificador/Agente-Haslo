@@ -35,8 +35,8 @@ object GeminiKeyVerifier {
     suspend fun generate(apiKey: String, payload: String, preferredModel: String = "", prompt: String = ""): Pair<String, String> = withContext(Dispatchers.IO) {
         val models = availableModels(apiKey)
         val complex = Regex("(?i)\\b(c[oó]digo|program|analiz|razon|investig|proyecto|depur|arquitectura|explica.*paso|diseñ)\\w*").containsMatchIn(prompt) || prompt.length > 700
-        val ordered = models.filter { "flash" in it }.sortedWith(compareBy<String> { if (complex) "lite" in it else "lite" !in it }
-            .thenBy { "flash" !in it }.thenByDescending { it })
+        val ordered = models.sortedWith(compareBy<String> { "flash" !in it }
+            .thenBy { if (complex) "lite" in it else "lite" !in it }.thenByDescending { it })
         val candidates = (listOfNotNull(preferredModel.takeIf(models::contains)) + ordered).distinct().take(12)
         if (candidates.isEmpty()) error("Esta clave no ofrece modelos de texto Gemini disponibles.")
         var lastCode = 404

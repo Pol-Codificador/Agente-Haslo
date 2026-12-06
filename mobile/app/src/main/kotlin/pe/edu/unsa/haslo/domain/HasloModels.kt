@@ -11,6 +11,7 @@ enum class ConnectionMode {
 enum class AppSection(val title: String) {
     CHAT("Chat"),
     AUTOMATIONS("Automatizaciones"),
+    NOTES("Apuntes"),
     FILES("Archivos de la PC"),
     PC_STATUS("Estado de la PC"),
     CONNECTION("Conexión"),

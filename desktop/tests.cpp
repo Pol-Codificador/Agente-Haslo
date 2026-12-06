@@ -73,6 +73,34 @@ private slots:
         std::unique_ptr<haslo::ProviderProfile> copy(provider->copy());QVERIFY(copy!=nullptr);
         int count=0;haslo::CallbackCommand command([&]{++count;});command.execute();QCOMPARE(count,1);
     }
+    void notebookShowsOnlyNotesOfSelectedDay(){
+        MainView view;
+        auto* calendar=view.findChild<QCalendarWidget*>();
+        QVERIFY(calendar);
+        QTableWidget* notes=nullptr;
+        for(auto* table:view.findChildren<QTableWidget*>()){
+            if(table->columnCount()==4&&table->horizontalHeaderItem(0)->text()=="Título")
+                notes=table;
+        }
+        QVERIFY(notes);
+        const QDate first(2026,12,1);
+        const QDate last(2026,12,31);
+        const auto row=[](const QString& title,const QDate& day){
+            return QJsonObject{{"title",title},{"date",QDateTime(day,QTime(12,0)).toMSecsSinceEpoch()}};
+        };
+        view.setNotes({row("Primero",first),row("Último",last)});
+        calendar->setSelectedDate(last);
+        QCOMPARE(notes->rowCount(),1);
+        QCOMPARE(notes->item(0,0)->text(),QString("Último"));
+        calendar->setSelectedDate(first);
+        QCOMPARE(notes->rowCount(),1);
+        QCOMPARE(notes->item(0,0)->text(),QString("Primero"));
+        view.resize(1250,820);
+        view.setDark(true);
+        view.showPage(4);
+        view.show();
+        QVERIFY(view.grab().save("haslo-notebook.png"));
+    }
     void viewAndNavigation(){
         MainView view;view.resize(1500,940);view.show();
         view.setCatalog({{"projects",QJsonArray{QJsonObject{{"id","project-demo"},{"title","Portal académico"}}}},{"chats",QJsonArray{QJsonObject{{"id","chat-demo"},{"title","Planificación del proyecto"},{"project_id","project-demo"}},QJsonObject{{"id","free-demo"},{"title","Consulta de tareas"}}}}},"chat-demo");
